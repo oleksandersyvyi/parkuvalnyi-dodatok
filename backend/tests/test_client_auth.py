@@ -86,12 +86,44 @@ async def test_refresh_rotates_token(api: AsyncClient, factory: Factory) -> None
     rotated = response.json()
     assert rotated["refresh_token"] != tokens["refresh_token"]
 
-    reused = await api.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert reused.status_code == 401
-    assert reused.json()["detail"] == "invalid_refresh_token"
-
     me = await api.get("/api/v1/me", headers=bearer(rotated))
     assert me.status_code == 200
+
+
+async def test_lost_refresh_response_is_recovered_within_grace(api: AsyncClient, factory: Factory) -> None:
+    client = await factory.client()
+    original = await login_client(api, client)
+
+    lost = await api.post("/api/v1/auth/refresh", json={"refresh_token": original["refresh_token"]})
+    assert lost.status_code == 200
+
+    retried = await api.post("/api/v1/auth/refresh", json={"refresh_token": original["refresh_token"]})
+    assert retried.status_code == 200, retried.text
+    recovered = retried.json()
+
+    orphaned = await api.post("/api/v1/auth/refresh", json={"refresh_token": lost.json()["refresh_token"]})
+    assert orphaned.status_code == 401
+
+    following = await api.post("/api/v1/auth/refresh", json={"refresh_token": recovered["refresh_token"]})
+    assert following.status_code == 200
+
+
+async def test_old_refresh_token_rejected_after_grace(api: AsyncClient, factory: Factory, db: DbHandles) -> None:
+    client = await factory.client()
+    original = await login_client(api, client)
+    rotated = await api.post("/api/v1/auth/refresh", json={"refresh_token": original["refresh_token"]})
+    assert rotated.status_code == 200
+
+    await db.clients.execute(text("RESET ROLE"))
+    await db.clients.execute(
+        text("UPDATE client_sessions SET rotated_at = rotated_at - interval '2 minutes' WHERE client_id = :id"),
+        {"id": client.id},
+    )
+    await db.clients.commit()
+
+    reused = await api.post("/api/v1/auth/refresh", json={"refresh_token": original["refresh_token"]})
+    assert reused.status_code == 401
+    assert reused.json()["detail"] == "invalid_refresh_token"
 
 
 async def test_logout_revokes_session(api: AsyncClient, factory: Factory) -> None:

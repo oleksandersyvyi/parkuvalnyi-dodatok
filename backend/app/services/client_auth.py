@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, func, not_, select, update
+from sqlalchemy import and_, func, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,8 @@ from app.security import (
     verify_password,
 )
 from app.services.accounts import authenticate
+
+REFRESH_GRACE = timedelta(seconds=60)
 
 
 def _token_pair(settings: Settings, client_id: uuid.UUID, session_id: uuid.UUID, refresh_token: str) -> TokenPair:
@@ -122,11 +124,20 @@ async def refresh_client_tokens(
     meta: RequestMeta,
 ) -> TokenPair:
     now = datetime.now(UTC)
+    presented_hash = hash_token(refresh_token)
     row = (
         await session.execute(
             select(ClientSession, Client)
             .join(Client, Client.id == ClientSession.client_id)
-            .where(ClientSession.refresh_token_hash == hash_token(refresh_token))
+            .where(
+                or_(
+                    ClientSession.refresh_token_hash == presented_hash,
+                    and_(
+                        ClientSession.previous_refresh_token_hash == presented_hash,
+                        ClientSession.rotated_at > now - REFRESH_GRACE,
+                    ),
+                )
+            )
             .with_for_update(of=ClientSession)
         )
     ).first()
@@ -137,6 +148,9 @@ async def refresh_client_tokens(
         raise unauthorized("invalid_refresh_token")
 
     new_token = new_refresh_token()
+    if client_session.refresh_token_hash == presented_hash:
+        client_session.previous_refresh_token_hash = presented_hash
+        client_session.rotated_at = now
     client_session.refresh_token_hash = hash_token(new_token)
     client_session.last_used_at = now
     client_session.expires_at = now + timedelta(days=settings.client_refresh_token_ttl_days)

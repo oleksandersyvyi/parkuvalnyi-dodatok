@@ -121,6 +121,8 @@ class ClientSession(ClientsBase):
     client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
     device_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("client_devices.id", ondelete="CASCADE"))
     refresh_token_hash: Mapped[str]
+    previous_refresh_token_hash: Mapped[str | None]
+    rotated_at: Mapped[datetime | None]
     ip_address: Mapped[IPv4Address | IPv6Address | None] = mapped_column(INET)
     user_agent: Mapped[str | None]
     created_at: Mapped[CreatedAt]

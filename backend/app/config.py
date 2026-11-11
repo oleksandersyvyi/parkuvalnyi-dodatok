@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     login_lock_minutes: int = Field(default=15, ge=1)
     gate_open_cooldown_seconds: int = Field(default=5, ge=0)
 
+    cors_origins: list[str] = Field(default_factory=list)
+
 
 @lru_cache
 def get_settings() -> Settings:
