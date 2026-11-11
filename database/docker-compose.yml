@@ -1,0 +1,55 @@
+name: kursova
+
+x-db-image: &db-image postgres:16
+
+services:
+  db:
+    image: *db-image
+    container_name: kursova-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      CLIENTS_API_PASSWORD: ${CLIENTS_API_PASSWORD:?CLIENTS_API_PASSWORD is required}
+      ADMIN_API_PASSWORD: ${ADMIN_API_PASSWORD:?ADMIN_API_PASSWORD is required}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5434}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./scripts:/db/scripts:ro
+      - ./clients:/db/clients:ro
+      - ./admins:/db/admins:ro
+      - ./tests:/db/tests:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  migrate:
+    image: *db-image
+    container_name: kursova-migrate
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["bash", "/db/scripts/setup.sh"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      CLIENTS_API_PASSWORD: ${CLIENTS_API_PASSWORD:?CLIENTS_API_PASSWORD is required}
+      ADMIN_API_PASSWORD: ${ADMIN_API_PASSWORD:?ADMIN_API_PASSWORD is required}
+      SEED_DATA: ${SEED_DATA:-false}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_CLIENT_PASSWORD: ${SEED_CLIENT_PASSWORD:-}
+    volumes:
+      - ./scripts:/db/scripts:ro
+      - ./clients:/db/clients:ro
+      - ./admins:/db/admins:ro
+
+volumes:
+  db_data:

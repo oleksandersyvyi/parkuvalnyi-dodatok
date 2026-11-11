@@ -1,0 +1,253 @@
+import random
+import uuid
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from app.config import BACKEND_DIR
+from app.db import get_admin_clients_session, get_admins_session, get_clients_session
+from app.main import create_app
+from app.models.admins import Admin, Role
+from app.models.clients import Client, Gate, ParkingSpot, Subscription, Tariff, Vehicle
+from app.security import hash_password
+
+DEFAULT_PASSWORD = "Passw0rd!test"
+
+
+class TestDatabaseSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
+
+    test_clients_database_url: str
+    test_admins_database_url: str
+
+
+@dataclass
+class DbHandles:
+    clients_connection: AsyncConnection
+    admins_connection: AsyncConnection
+    clients: AsyncSession
+    admins: AsyncSession
+
+
+def random_phone() -> str:
+    return "+38099" + "".join(random.choices("0123456789", k=7))
+
+
+def random_plate() -> str:
+    letters = "ABCEHIKMOPTX"
+    return (
+        "".join(random.choices(letters, k=2))
+        + "".join(random.choices("0123456789", k=4))
+        + "".join(random.choices(letters, k=2))
+    )
+
+
+def random_code(prefix: str) -> str:
+    return f"{prefix}{uuid.uuid4().hex[:8].upper()}"
+
+
+def _joined_session(connection: AsyncConnection) -> AsyncSession:
+    return AsyncSession(bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint")
+
+
+@pytest.fixture
+async def db() -> AsyncIterator[DbHandles]:
+    config = TestDatabaseSettings()
+    resources = []
+    for url in (config.test_clients_database_url, config.test_admins_database_url):
+        engine = create_async_engine(url, poolclass=NullPool)
+        connection = await engine.connect()
+        transaction = await connection.begin()
+        resources.append((engine, connection, transaction, _joined_session(connection)))
+    try:
+        yield DbHandles(
+            clients_connection=resources[0][1],
+            admins_connection=resources[1][1],
+            clients=resources[0][3],
+            admins=resources[1][3],
+        )
+    finally:
+        for engine, connection, transaction, session in reversed(resources):
+            await session.close()
+            await transaction.rollback()
+            await connection.close()
+            await engine.dispose()
+
+
+def _session_as(connection: AsyncConnection, role: str) -> Callable[[], AsyncIterator[AsyncSession]]:
+    async def dependency() -> AsyncIterator[AsyncSession]:
+        session = _joined_session(connection)
+        try:
+            await session.execute(text(f"SET ROLE {role}"))
+            yield session
+        finally:
+            await session.close()
+
+    return dependency
+
+
+@pytest.fixture
+async def api(db: DbHandles) -> AsyncIterator[AsyncClient]:
+    app = create_app()
+    app.dependency_overrides[get_clients_session] = _session_as(db.clients_connection, "clients_api")
+    app.dependency_overrides[get_admin_clients_session] = _session_as(db.clients_connection, "admin_api")
+    app.dependency_overrides[get_admins_session] = _session_as(db.admins_connection, "admin_api")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+class Factory:
+    def __init__(self, db: DbHandles) -> None:
+        self.db = db
+
+    async def _clients(self) -> AsyncSession:
+        await self.db.clients.execute(text("RESET ROLE"))
+        return self.db.clients
+
+    async def _admins(self) -> AsyncSession:
+        await self.db.admins.execute(text("RESET ROLE"))
+        return self.db.admins
+
+    async def _save(self, session: AsyncSession, entity: Any) -> Any:
+        session.add(entity)
+        await session.commit()
+        return entity
+
+    async def client(
+        self,
+        *,
+        status: str = "active",
+        password: str | None = DEFAULT_PASSWORD,
+        phone: str | None = None,
+        email: str | None = None,
+    ) -> Client:
+        session = await self._clients()
+        return await self._save(
+            session,
+            Client(
+                phone=phone or random_phone(),
+                email=email,
+                password_hash=await hash_password(password) if password else None,
+                first_name="Тест",
+                last_name="Клієнт",
+                status=status,
+            ),
+        )
+
+    async def vehicle(self, client: Client, plate_number: str | None = None) -> Vehicle:
+        session = await self._clients()
+        return await self._save(session, Vehicle(client_id=client.id, plate_number=plate_number or random_plate()))
+
+    async def gate(self, *, status: str = "active", with_location: bool = True) -> Gate:
+        session = await self._clients()
+        return await self._save(
+            session,
+            Gate(
+                code=random_code("G"),
+                name="Тестові ворота",
+                status=status,
+                latitude=Decimal("50.450000") if with_location else None,
+                longitude=Decimal("30.520000") if with_location else None,
+                geofence_radius_m=50 if with_location else None,
+            ),
+        )
+
+    async def tariff(self, *, duration_days: int = 30, price_cents: int = 100000) -> Tariff:
+        session = await self._clients()
+        return await self._save(
+            session,
+            Tariff(
+                code=random_code("t").lower(),
+                name="Тестовий тариф",
+                duration_days=duration_days,
+                price_cents=price_cents,
+            ),
+        )
+
+    async def spot(self) -> ParkingSpot:
+        session = await self._clients()
+        return await self._save(session, ParkingSpot(code=random_code("T-")))
+
+    async def subscription(
+        self,
+        client: Client,
+        *,
+        starts_at: datetime | None = None,
+        ends_at: datetime | None = None,
+        status: str = "active",
+        spot: ParkingSpot | None = None,
+        tariff: Tariff | None = None,
+    ) -> Subscription:
+        session = await self._clients()
+        start = starts_at or datetime.now(UTC) - timedelta(days=1)
+        return await self._save(
+            session,
+            Subscription(
+                client_id=client.id,
+                tariff_id=tariff.id if tariff else None,
+                parking_spot_id=spot.id if spot else None,
+                starts_at=start,
+                ends_at=ends_at or start + timedelta(days=30),
+                status=status,
+                price_cents=100000,
+            ),
+        )
+
+    async def admin(
+        self,
+        *,
+        role: str = "superadmin",
+        status: str = "active",
+        password: str = DEFAULT_PASSWORD,
+        email: str | None = None,
+    ) -> Admin:
+        session = await self._admins()
+        role_id = await session.scalar(select(Role.id).where(Role.code == role))
+        assert role_id is not None, f"role {role} is missing, seed the admins database"
+        return await self._save(
+            session,
+            Admin(
+                email=email or f"{uuid.uuid4().hex[:12]}@test.local",
+                password_hash=await hash_password(password),
+                full_name="Тестовий Адмін",
+                role_id=role_id,
+                status=status,
+            ),
+        )
+
+
+@pytest.fixture
+def factory(db: DbHandles) -> Factory:
+    return Factory(db)
+
+
+def bearer(tokens: dict[str, Any]) -> dict[str, str]:
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
+async def login_client(
+    api: AsyncClient,
+    client: Client,
+    *,
+    password: str = DEFAULT_PASSWORD,
+    device_uid: str = "TEST-DEVICE-1",
+    push_token: str | None = None,
+) -> dict[str, Any]:
+    device: dict[str, Any] = {"device_uid": device_uid, "model": "iPhone 15", "os_version": "18.1", "app_version": "0.1.0"}
+    if push_token:
+        device["push_token"] = push_token
+    response = await api.post(
+        "/api/v1/auth/login",
+        json={"phone": client.phone, "password": password, "device": device},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
