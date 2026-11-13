@@ -373,9 +373,65 @@ function ensureMobile() {
   done('пакети додатку на місці');
 }
 
+function expoCli() {
+  return path.join(dirs.mobile, 'node_modules', 'expo', 'bin', 'cli');
+}
+
+function expoAccount() {
+  const result = run(process.execPath, [expoCli(), 'whoami'], { cwd: dirs.mobile });
+  const name = (result.stdout ?? '').trim().split(/\r?\n/).pop() ?? '';
+  return result.status === 0 && name && !/not logged in/i.test(name) ? name : null;
+}
+
+function openUrl(url) {
+  const [command, args] = isWindows
+    ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
+    : process.platform === 'darwin'
+      ? ['open', [url]]
+      : ['xdg-open', [url]];
+  spawn(command, args, { detached: true, stdio: 'ignore' }).unref();
+}
+
+function browserLogin() {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [expoCli(), 'login', '--browser'], {
+      cwd: dirs.mobile,
+      env: { ...process.env, BROWSER: 'none' },
+      stdio: ['inherit', 'pipe', 'pipe'],
+    });
+    let output = '';
+    let opened = false;
+    const relay = (target) => (chunk) => {
+      const text = chunk.toString();
+      target.write(dim(text));
+      output += text;
+      const match = /https:\/\/expo\.dev\/login\S+/.exec(output);
+      if (!opened && match) {
+        opened = true;
+        openUrl(match[0]);
+      }
+    };
+    child.stdout.on('data', relay(process.stdout));
+    child.stderr.on('data', relay(process.stderr));
+    child.once('exit', () => resolve(expoAccount()));
+  });
+}
+
+async function ensureExpoLogin() {
+  let account = expoAccount();
+  if (!account) {
+    warn('Expo Go на iPhone відкриває проєкт, тільки коли і там, і тут вхід в один акаунт Expo');
+    console.log(dim('  зараз відкриється браузер: увійдіть тим самим акаунтом, що в Expo Go на телефоні'));
+    account = await browserLogin();
+    if (!account) {
+      fail('Вхід в Expo не відбувся. Запустіть ще раз або виконайте в папці mobile: npx expo login --no-browser');
+    }
+  }
+  done(`акаунт Expo: ${account}, в Expo Go на iPhone має бути той самий`);
+}
+
 function startExpo(address) {
-  const cli = path.join(dirs.mobile, 'node_modules', 'expo', 'bin', 'cli');
-  const child = spawn(process.execPath, [cli, 'start', '--lan', '--port', String(METRO_PORT)], {
+  const child = spawn(process.execPath, [expoCli(), 'start', '--lan', '--port', String(METRO_PORT)], {
     cwd: dirs.mobile,
     stdio: 'inherit',
     env: { ...process.env, REACT_NATIVE_PACKAGER_HOSTNAME: address },
@@ -423,10 +479,11 @@ async function main() {
 
   step('Готую мобільний додаток');
   ensureMobile();
+  await ensureExpoLogin();
 
   console.log(`
 ${amber('●')} ${bold('Майже все. Як відкрити на iPhone:')}
-  1. Встановіть Expo Go з App Store, телефон має бути в тій самій Wi-Fi
+  1. Встановіть Expo Go з App Store, увійдіть у той самий акаунт Expo, телефон у тій самій Wi-Fi
   2. Наведіть камеру iPhone на QR-код нижче і відкрийте в Expo Go
   3. Демо-вхід: ${bold(DEMO_PHONE)}, пароль: значення SEED_CLIENT_PASSWORD у database/.env
 
