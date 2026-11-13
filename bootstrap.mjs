@@ -130,13 +130,53 @@ function checkNode() {
   done(`Node.js ${process.versions.node}`);
 }
 
-function checkDocker() {
-  const result = run('docker', ['version', '--format', '{{.Server.Version}}']);
+function dockerServerVersion() {
+  return run('docker', ['version', '--format', '{{.Server.Version}}']);
+}
+
+function dockerDesktopPath() {
+  const located = run('where', ['docker']);
+  const cli = (located.stdout ?? '').split(/\r?\n/)[0]?.trim();
+  const candidates = [
+    cli ? path.join(path.dirname(cli), '..', '..', 'Docker Desktop.exe') : null,
+    path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Docker', 'Docker', 'Docker Desktop.exe'),
+    path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'DockerDesktop', 'Docker Desktop.exe'),
+  ].filter(Boolean);
+  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+}
+
+function launchDockerDesktop() {
+  if (process.platform === 'darwin') {
+    return run('open', ['-a', 'Docker']).status === 0;
+  }
+  if (!isWindows) {
+    return false;
+  }
+  const executable = dockerDesktopPath();
+  if (!executable) {
+    return false;
+  }
+  spawn(executable, [], { detached: true, stdio: 'ignore' }).unref();
+  return true;
+}
+
+async function checkDocker() {
+  let result = dockerServerVersion();
   if (result.error) {
     fail('Docker не знайдено. Встановіть Docker Desktop: https://www.docker.com/products/docker-desktop');
   }
   if (result.status !== 0) {
-    fail('Docker не запущений. Відкрийте Docker Desktop, дочекайтесь старту і запустіть ще раз');
+    if (!launchDockerDesktop()) {
+      fail('Docker не запущений. Відкрийте Docker Desktop, дочекайтесь старту і запустіть ще раз');
+    }
+    console.log(dim('  Docker Desktop був вимкнений, запускаю його, це до двох хвилин'));
+    for (let attempt = 0; attempt < 90 && result.status !== 0; attempt += 1) {
+      await sleep(2000);
+      result = dockerServerVersion();
+    }
+    if (result.status !== 0) {
+      fail('Docker Desktop не запустився за 3 хвилини. Відкрийте його вручну і запустіть ще раз');
+    }
   }
   done(`Docker ${result.stdout.trim()}`);
 }
@@ -363,7 +403,7 @@ async function main() {
 
   step('Перевіряю інструменти');
   checkNode();
-  checkDocker();
+  await checkDocker();
   const python = findPython();
 
   step('Готую налаштування');

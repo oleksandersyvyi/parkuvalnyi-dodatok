@@ -53,7 +53,7 @@ JOIN permissions p ON p.code IN (
 WHERE r.code = 'operator';
 
 INSERT INTO admins (email, password_hash, full_name, role_id)
-SELECT lower(:'admin_email'), crypt(:'admin_password', gen_salt('bf', 12)), 'Головний адміністратор', r.id
+SELECT lower(:'admin_email'), crypt(:'admin_password', gen_salt('bf', 12)), 'Олександр Сивий', r.id
 FROM roles r
 WHERE r.code = 'superadmin';
 
