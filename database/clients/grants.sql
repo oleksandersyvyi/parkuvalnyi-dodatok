@@ -1,7 +1,7 @@
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, clients_api, admin_api;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, clients_api, admin_api;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, clients_api, admin_api, devices_api;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, clients_api, admin_api, devices_api;
 
-GRANT USAGE ON SCHEMA public TO clients_api, admin_api;
+GRANT USAGE ON SCHEMA public TO clients_api, admin_api, devices_api;
 
 GRANT SELECT ON clients TO clients_api;
 GRANT UPDATE (
@@ -23,7 +23,21 @@ TO clients_api;
 
 GRANT SELECT, INSERT, UPDATE ON client_verification_codes TO clients_api;
 
-GRANT SELECT, INSERT ON gate_open_requests TO clients_api;
+GRANT SELECT ON gate_open_requests TO clients_api;
+GRANT INSERT (
+    client_id,
+    gate_id,
+    device_id,
+    vehicle_id,
+    idempotency_key,
+    status,
+    denial_reason,
+    client_latitude,
+    client_longitude,
+    location_accuracy_m,
+    location_captured_at,
+    resolved_at
+) ON gate_open_requests TO clients_api;
 GRANT UPDATE (status, denial_reason, resolved_at) ON gate_open_requests TO clients_api;
 
 GRANT SELECT ON
@@ -52,3 +66,18 @@ GRANT SELECT ON
 TO admin_api;
 
 GRANT SELECT, UPDATE (revoked_at) ON client_sessions TO admin_api;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON gate_devices TO admin_api;
+GRANT SELECT ON plate_recognitions TO admin_api;
+
+GRANT SELECT (id, status, first_name, last_name) ON clients TO devices_api;
+GRANT SELECT (id, client_id, plate_number) ON vehicles TO devices_api;
+GRANT SELECT (client_id, status, starts_at, ends_at) ON subscriptions TO devices_api;
+GRANT SELECT ON gates, gate_devices TO devices_api;
+GRANT UPDATE (last_seen_at) ON gate_devices TO devices_api;
+
+GRANT SELECT, INSERT ON plate_recognitions TO devices_api;
+
+GRANT SELECT (id) ON gate_open_requests TO devices_api;
+GRANT INSERT (client_id, gate_id, vehicle_id, source, status, denial_reason, resolved_at) ON gate_open_requests TO devices_api;
+GRANT UPDATE (status, resolved_at) ON gate_open_requests TO devices_api;

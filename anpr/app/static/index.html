@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Брама · камера номерів</title>
+<style>
+:root {
+  --bg: #0A0A0B;
+  --surface: #141416;
+  --raised: #1C1C1F;
+  --border: #26262A;
+  --text: #F5F5F7;
+  --muted: #8E8E93;
+  --faint: #56565C;
+  --accent: #FFA51F;
+  --accent-deep: #F0750F;
+  --on-accent: #1A1206;
+  --success: #34D399;
+  --danger: #FF5A4E;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+button, input { font: inherit; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 28px; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 700; letter-spacing: 0.2px; }
+.brand small { color: var(--muted); font-weight: 500; font-size: 14px; }
+.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; color: var(--on-accent); font-weight: 900; }
+.link { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 14px; }
+main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); gap: 20px; padding: 0 28px 28px; }
+@media (max-width: 1000px) { main { grid-template-columns: 1fr; } header { padding: 16px; } main { padding: 0 16px 16px; } }
+.column { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 18px; }
+.card h2 { margin: 0 0 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: var(--muted); }
+.video { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; overflow: hidden; }
+.video img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.video img[hidden] { display: none; }
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--muted); background: rgba(10, 10, 11, 0.86); font-size: 16px; }
+.overlay[hidden] { display: none; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 12px; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+.chip.running .dot { background: var(--success); }
+.chip.starting .dot { background: var(--accent); }
+.chip.unavailable .dot { background: var(--danger); }
+.readings { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.button { border: 1px solid var(--border); background: var(--raised); color: var(--text); border-radius: 12px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
+.button:hover { border-color: var(--faint); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.button:disabled { opacity: 0.5; cursor: default; }
+.segment { display: flex; padding: 4px; border-radius: 999px; background: var(--raised); border: 1px solid var(--border); }
+.segment button { flex: 1; border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 10px 12px; font-weight: 600; cursor: pointer; }
+.segment button.active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.warning { margin-top: 10px; color: var(--danger); font-size: 13px; }
+.banner { border-radius: 20px; padding: 26px 20px; text-align: center; background: var(--raised); transition: background 0.25s ease, color 0.25s ease; }
+.banner .title { font-size: 42px; font-weight: 800; letter-spacing: 3px; }
+.banner .subtitle { margin-top: 8px; font-size: 18px; font-weight: 600; min-height: 24px; }
+.banner.opened { background: linear-gradient(160deg, #5EEDB5, #16A974); color: #04251A; }
+.banner.denied, .banner.error { background: linear-gradient(160deg, #FF8A7F, #D9362B); color: #2A0603; }
+.banner.ignored { background: linear-gradient(160deg, #FFC35A, #F0750F); color: var(--on-accent); }
+.banner.idle .title { color: var(--muted); }
+.banner.idle .subtitle { color: var(--faint); }
+.plate { display: inline-flex; align-items: stretch; margin-top: 16px; border: 2px solid #0F0F12; border-radius: 7px; overflow: hidden; background: #F2F2EE; }
+.plate[hidden] { display: none; }
+.plate .band { background: #1F4FD8; color: #FFD500; font-size: 11px; font-weight: 800; display: flex; align-items: flex-end; padding: 0 6px 5px; }
+.plate .number { color: #111114; font-size: 30px; font-weight: 800; letter-spacing: 2px; padding: 4px 14px; font-variant-numeric: tabular-nums; }
+form { display: flex; gap: 10px; }
+.input { flex: 1; min-width: 0; height: 46px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised); color: var(--text); padding: 0 14px; text-transform: uppercase; letter-spacing: 1px; }
+.input:focus { outline: none; border-color: var(--accent); }
+.hint { margin: 10px 0 0; color: var(--faint); font-size: 13px; line-height: 1.45; }
+.error-text { margin: 10px 0 0; color: var(--danger); font-size: 13px; min-height: 18px; }
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 1.5px dashed var(--border); border-radius: 14px; padding: 18px; color: var(--muted); cursor: pointer; text-align: center; }
+.drop:hover { border-color: var(--accent); color: var(--text); }
+.drop input { display: none; }
+.preview { margin-top: 12px; width: 100%; border-radius: 12px; display: block; }
+.preview[hidden] { display: none; }
+.events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.event { display: grid; grid-template-columns: 10px 1fr auto; gap: 12px; align-items: center; background: var(--raised); border-radius: 12px; padding: 10px 12px; }
+.event .marker { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
+.event.opened .marker { background: var(--success); }
+.event.denied .marker, .event.error .marker { background: var(--danger); }
+.event.ignored .marker { background: var(--accent); }
+.event .main { min-width: 0; }
+.event .plate-text { font-weight: 700; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+.event .meta { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event .time { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.empty { color: var(--faint); font-size: 14px; text-align: center; padding: 14px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="mark">Б</div><div>Брама <small>· камера номерів</small></div></div>
+  <a class="link" href="/print" target="_blank">Надрукувати номери для тесту</a>
+</header>
+<main>
+  <div class="column">
+    <section class="card">
+      <h2>Камера біля шлагбаума</h2>
+      <div class="video">
+        <img id="stream" alt="Відео з камери" hidden>
+        <div class="overlay" id="overlay">Вмикаю камеру…</div>
+      </div>
+      <div class="toolbar">
+        <span class="chip" id="cameraChip"><span class="dot"></span><span id="cameraText">Камера</span></span>
+        <span class="readings" id="readings"></span>
+        <button class="button" id="cameraToggle" type="button">Вимкнути камеру</button>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Журнал</h2>
+      <ul class="events" id="events"></ul>
+    </section>
+  </div>
+  <div class="column">
+    <section class="card">
+      <h2>Ворота</h2>
+      <div class="segment" id="gates">
+        <button type="button" data-direction="entry">В’їзд</button>
+        <button type="button" data-direction="exit">Виїзд</button>
+      </div>
+      <div class="warning" id="gateWarning" hidden></div>
+    </section>
+    <section class="banner idle" id="banner" aria-live="polite">
+      <div class="title" id="bannerTitle">ЧЕКАЮ АВТО</div>
+      <div class="subtitle" id="bannerSubtitle">Під’їжджайте до камери</div>
+      <div class="plate" id="bannerPlate" hidden><div class="band">UA</div><div class="number" id="bannerNumber"></div></div>
+    </section>
+    <section class="card">
+      <h2>Ввести номер вручну</h2>
+      <form id="manualForm">
+        <input class="input" id="manualInput" placeholder="AA 1234 BC" autocomplete="off" maxlength="16">
+        <button class="button primary" type="submit">Під’їхати</button>
+      </form>
+      <p class="error-text" id="manualError"></p>
+    </section>
+    <section class="card">
+      <h2>Розпізнати фото</h2>
+      <label class="drop">
+        <input type="file" id="photoInput" accept="image/*">
+        <strong>Обрати фото авто</strong>
+        <span>камера знайде номер і перевірить його в базі</span>
+      </label>
+      <p class="error-text" id="photoError"></p>
+      <img class="preview" id="photoPreview" alt="Результат розпізнавання" hidden>
+    </section>
+  </div>
+</main>
+<script>
+const BANNER_SECONDS = 7;
+const SOURCE_LABELS = { camera: 'камера', manual: 'вручну', photo: 'фото' };
+const ignoredTitles = { duplicate: 'ВЖЕ ВІДКРИТО', low_confidence: 'НЕЧІТКО', unreadable_plate: 'НЕ ПРОЧИТАНО' };
+const elements = {
+  stream: document.getElementById('stream'),
+  overlay: document.getElementById('overlay'),
+  chip: document.getElementById('cameraChip'),
+  chipText: document.getElementById('cameraText'),
+  readings: document.getElementById('readings'),
+  toggle: document.getElementById('cameraToggle'),
+  gates: document.getElementById('gates'),
+  gateWarning: document.getElementById('gateWarning'),
+  banner: document.getElementById('banner'),
+  bannerTitle: document.getElementById('bannerTitle'),
+  bannerSubtitle: document.getElementById('bannerSubtitle'),
+  bannerPlate: document.getElementById('bannerPlate'),
+  bannerNumber: document.getElementById('bannerNumber'),
+  events: document.getElementById('events'),
+  manualForm: document.getElementById('manualForm'),
+  manualInput: document.getElementById('manualInput'),
+  manualError: document.getElementById('manualError'),
+  photoInput: document.getElementById('photoInput'),
+  photoError: document.getElementById('photoError'),
+  photoPreview: document.getElementById('photoPreview'),
+};
+let current = null;
+let streamStarted = false;
+
+function formatPlate(plate) {
+  const match = /^([A-Z]{2})(\d{4})([A-Z]{2})$/.exec(plate || '');
+  return match ? `${match[1]} ${match[2]} ${match[3]}` : (plate || '');
+}
+
+function formatTime(iso) {
+  return new Date(iso).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = typeof data.detail === 'string' ? data.detail : 'Перевірте введені дані';
+    throw new Error(detail);
+  }
+  return data;
+}
+
+function bannerFor(event) {
+  if (event.decision === 'opened') {
+    return { kind: 'opened', title: 'ВІДКРИТО', subtitle: event.driver ? `${event.driver} · ${event.gate_name}` : event.message };
+  }
+  if (event.decision === 'ignored') {
+    return { kind: 'ignored', title: ignoredTitles[event.reason] || 'ЗАЧЕКАЙТЕ', subtitle: event.message };
+  }
+  if (event.decision === 'error') {
+    return { kind: 'error', title: 'ПОМИЛКА', subtitle: event.message };
+  }
+  return { kind: 'denied', title: 'СТОП', subtitle: event.message };
+}
+
+function renderBanner(data) {
+  const latest = data.events[0];
+  const age = latest ? (new Date(data.server_time) - new Date(latest.time)) / 1000 : Infinity;
+  if (latest && age < BANNER_SECONDS) {
+    const view = bannerFor(latest);
+    elements.banner.className = `banner ${view.kind}`;
+    elements.bannerTitle.textContent = view.title;
+    elements.bannerSubtitle.textContent = view.subtitle;
+    elements.bannerNumber.textContent = formatPlate(latest.plate);
+    elements.bannerPlate.hidden = false;
+    return;
+  }
+  elements.banner.className = 'banner idle';
+  elements.bannerTitle.textContent = 'ЧЕКАЮ АВТО';
+  elements.bannerSubtitle.textContent = data.camera.status === 'running' ? 'Під’їжджайте до камери' : 'Камера не працює, можна ввести номер вручну';
+  elements.bannerPlate.hidden = true;
+}
+
+function renderEvents(events) {
+  elements.events.replaceChildren();
+  if (events.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'empty';
+    empty.textContent = 'Ще жодного авто';
+    elements.events.append(empty);
+    return;
+  }
+  for (const event of events) {
+    const item = document.createElement('li');
+    item.className = `event ${event.decision}`;
+    const marker = document.createElement('span');
+    marker.className = 'marker';
+    const main = document.createElement('div');
+    main.className = 'main';
+    const plate = document.createElement('div');
+    plate.className = 'plate-text';
+    plate.textContent = formatPlate(event.plate);
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const who = event.driver ? ` · ${event.driver}` : '';
+    meta.textContent = `${event.message}${who} · ${event.gate_name} · ${SOURCE_LABELS[event.source] || event.source}`;
+    main.append(plate, meta);
+    const time = document.createElement('span');
+    time.className = 'time';
+    time.textContent = formatTime(event.time);
+    item.append(marker, main, time);
+    elements.events.append(item);
+  }
+}
+
+function render(data) {
+  current = data;
+  const camera = data.camera;
+  elements.chip.className = `chip ${camera.status}`;
+  elements.chipText.textContent = camera.message;
+  elements.overlay.hidden = camera.status === 'running';
+  elements.stream.hidden = camera.status !== 'running';
+  elements.overlay.textContent = camera.message;
+  elements.toggle.textContent = camera.status === 'off' || camera.status === 'unavailable' ? 'Увімкнути камеру' : 'Вимкнути камеру';
+  if (camera.status === 'running' && !streamStarted) {
+    elements.stream.src = `/stream.mjpg?t=${Date.now()}`;
+    streamStarted = true;
+  }
+  if (camera.status !== 'running') {
+    streamStarted = false;
+  }
+  elements.readings.textContent = data.readings.length
+    ? `Бачу: ${data.readings.map((item) => `${formatPlate(item.text)} ${Math.round(item.confidence * 100)}%`).join(', ')}`
+    : '';
+  for (const button of elements.gates.querySelectorAll('button')) {
+    const direction = button.dataset.direction;
+    button.classList.toggle('active', direction === data.direction);
+    button.textContent = data.gates[direction];
+  }
+  const registered = data.registered[data.direction];
+  elements.gateWarning.hidden = registered;
+  elements.gateWarning.textContent = registered ? '' : 'Ця камера не зареєстрована на сервері або сервер недоступний';
+  renderBanner(data);
+  renderEvents(data.events);
+}
+
+async function refresh() {
+  try {
+    render(await api('/api/state'));
+  } catch (error) {
+    elements.chipText.textContent = 'Немає зв’язку з сервісом камери';
+  }
+}
+
+elements.gates.addEventListener('click', async (event) => {
+  const direction = event.target.dataset && event.target.dataset.direction;
+  if (!direction) return;
+  render(await api('/api/gate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ direction }) }));
+});
+
+elements.toggle.addEventListener('click', async () => {
+  const enable = !current || current.camera.status === 'off' || current.camera.status === 'unavailable';
+  elements.toggle.disabled = true;
+  try {
+    render(await api('/api/camera', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: enable }) }));
+  } finally {
+    elements.toggle.disabled = false;
+  }
+});
+
+elements.manualForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  elements.manualError.textContent = '';
+  const plate = elements.manualInput.value.trim();
+  if (!plate) {
+    elements.manualError.textContent = 'Введіть номер авто';
+    return;
+  }
+  try {
+    await api('/api/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plate }) });
+    elements.manualInput.value = '';
+    await refresh();
+  } catch (error) {
+    elements.manualError.textContent = error.message;
+  }
+});
+
+elements.photoInput.addEventListener('change', async () => {
+  const file = elements.photoInput.files[0];
+  if (!file) return;
+  elements.photoError.textContent = 'Розпізнаю…';
+  const body = new FormData();
+  body.append('file', file);
+  try {
+    const result = await api('/api/photo', { method: 'POST', body });
+    elements.photoPreview.src = result.image;
+    elements.photoPreview.hidden = false;
+    elements.photoError.textContent = result.found.length ? '' : 'Номер на фото не знайдено';
+    await refresh();
+  } catch (error) {
+    elements.photoError.textContent = error.message;
+  } finally {
+    elements.photoInput.value = '';
+  }
+});
+
+refresh();
+setInterval(refresh, 600);
+</script>
+</body>
+</html>

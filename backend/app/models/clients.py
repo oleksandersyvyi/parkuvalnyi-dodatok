@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv6Address
 
-from sqlalchemy import CHAR, REAL, ForeignKey, Numeric
+from sqlalchemy import CHAR, REAL, ForeignKey, ForeignKeyConstraint, Numeric
 from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -140,6 +140,7 @@ class GateOpenRequest(ClientsBase):
     device_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("client_devices.id", ondelete="SET NULL"))
     vehicle_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vehicles.id", ondelete="SET NULL"))
     idempotency_key: Mapped[uuid.UUID | None]
+    source: Mapped[str] = mapped_column(server_default="app")
     status: Mapped[str] = mapped_column(server_default="pending")
     denial_reason: Mapped[str | None]
     client_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
@@ -148,3 +149,43 @@ class GateOpenRequest(ClientsBase):
     location_captured_at: Mapped[datetime | None]
     requested_at: Mapped[CreatedAt]
     resolved_at: Mapped[datetime | None]
+
+
+class GateDevice(ClientsBase):
+    __tablename__ = "gate_devices"
+
+    id: Mapped[UuidPk]
+    gate_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gates.id", ondelete="RESTRICT"))
+    name: Mapped[str]
+    kind: Mapped[str] = mapped_column(server_default="plate_camera")
+    api_key_hash: Mapped[str]
+    is_active: Mapped[bool] = mapped_column(server_default="true")
+    last_seen_at: Mapped[datetime | None]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
+
+class PlateRecognition(ClientsBase):
+    __tablename__ = "plate_recognitions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["vehicle_id", "client_id"],
+            ["vehicles.id", "vehicles.client_id"],
+            name="plate_recognitions_vehicle_fkey",
+            ondelete="SET NULL (vehicle_id)",
+        ),
+    )
+
+    id: Mapped[UuidPk]
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gate_devices.id", ondelete="RESTRICT"))
+    gate_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gates.id", ondelete="RESTRICT"))
+    raw_text: Mapped[str]
+    plate_number: Mapped[str | None]
+    confidence: Mapped[float] = mapped_column(REAL)
+    vehicle_id: Mapped[uuid.UUID | None]
+    client_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"))
+    gate_request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("gate_open_requests.id", ondelete="RESTRICT"))
+    decision: Mapped[str]
+    reason: Mapped[str | None]
+    captured_at: Mapped[datetime]
+    created_at: Mapped[CreatedAt]

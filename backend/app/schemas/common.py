@@ -3,10 +3,10 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 
+from app.plate_text import registered_plate
+
 PHONE_PATTERN = re.compile(r"^\+[1-9][0-9]{7,14}$")
 UA_LOCAL_PHONE_PATTERN = re.compile(r"^0[0-9]{9}$")
-PLATE_PATTERN = re.compile(r"^[0-9A-Z]{2,12}$")
-CYRILLIC_LOOKALIKES = str.maketrans("АВЕІКМНОРСТХ", "ABEIKMHOPCTX")
 
 
 def normalize_phone(value: str) -> str:
@@ -21,10 +21,10 @@ def normalize_phone(value: str) -> str:
 
 
 def normalize_plate(value: str) -> str:
-    cleaned = re.sub(r"[\s\-]", "", value).upper().translate(CYRILLIC_LOOKALIKES)
-    if not PLATE_PATTERN.fullmatch(cleaned):
+    plate = registered_plate(value)
+    if plate is None:
         raise ValueError("invalid plate number")
-    return cleaned
+    return plate
 
 
 def validate_new_password(value: str) -> str:

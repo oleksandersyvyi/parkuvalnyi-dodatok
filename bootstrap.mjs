@@ -1,6 +1,14 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,10 +20,12 @@ const dirs = {
   database: path.join(root, 'database'),
   backend: path.join(root, 'backend'),
   mobile: path.join(root, 'mobile'),
+  anpr: path.join(root, 'anpr'),
   logs: path.join(root, '.bootstrap'),
 };
 const isWindows = process.platform === 'win32';
 const API_PORT = Number(process.env.BRAMA_API_PORT ?? 8010);
+const ANPR_PORT = Number(process.env.BRAMA_ANPR_PORT ?? 8020);
 const METRO_PORT = Number(process.env.BRAMA_METRO_PORT ?? 8081);
 const DEMO_PHONE = '+380501112233';
 const children = [];
@@ -55,13 +65,14 @@ function fail(text) {
   process.exit(1);
 }
 
-function run(command, args, { cwd = root, quiet = true, shell = false, env } = {}) {
+function run(command, args, { cwd = root, quiet = true, shell = false, env, timeout } = {}) {
   return spawnSync(command, args, {
     cwd,
     shell,
     env: env ? { ...process.env, ...env } : process.env,
     stdio: quiet ? 'pipe' : 'inherit',
     encoding: 'utf8',
+    timeout,
   });
 }
 
@@ -85,6 +96,7 @@ function secret(length) {
 function readEnv(file) {
   return Object.fromEntries(
     readFileSync(file, 'utf8')
+      .replace(/^﻿/, '')
       .split(/\r?\n/)
       .filter((line) => /^[A-Z_][A-Z0-9_]*=/.test(line))
       .map((line) => {
@@ -131,7 +143,57 @@ function checkNode() {
 }
 
 function dockerServerVersion() {
-  return run('docker', ['version', '--format', '{{.Server.Version}}']);
+  return run('docker', ['version', '--format', '{{.Server.Version}}'], { timeout: 20000 });
+}
+
+const DOCKER_PROCESSES = ['Docker Desktop.exe', 'com.docker.*', 'docker-agent.exe'];
+
+function dockerProcessesRunning() {
+  return DOCKER_PROCESSES.some((image) => {
+    const result = run('tasklist', ['/FI', `IMAGENAME eq ${image}`, '/NH']);
+    return /\.exe/i.test(result.stdout ?? '');
+  });
+}
+
+async function waitForDocker(seconds) {
+  let result = dockerServerVersion();
+  for (let waited = 0; waited < seconds && result.status !== 0; waited += 2) {
+    await sleep(2000);
+    result = dockerServerVersion();
+  }
+  return result;
+}
+
+async function stopDockerDesktop() {
+  for (const image of DOCKER_PROCESSES) {
+    run('taskkill', ['/F', '/T', '/IM', image]);
+  }
+  for (let attempt = 0; attempt < 20 && dockerProcessesRunning(); attempt += 1) {
+    await sleep(1000);
+  }
+}
+
+function moveStaleDockerSockets() {
+  const local = process.env.LOCALAPPDATA;
+  if (!local) {
+    return [];
+  }
+  const archive = path.join(local, 'Docker', 'old_sockets');
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+  const moved = [];
+  for (const directory of [path.join(local, 'Docker', 'run'), path.join(local, 'docker-secrets-engine')]) {
+    if (!existsSync(directory)) {
+      continue;
+    }
+    try {
+      mkdirSync(archive, { recursive: true });
+      renameSync(directory, path.join(archive, `${path.basename(directory)}_${stamp}`));
+      moved.push(path.basename(directory));
+    } catch {
+      warn(`не вдалося прибрати ${directory}, якщо Docker не стартує, перезавантажте ноутбук`);
+    }
+  }
+  return moved;
 }
 
 function dockerDesktopPath() {
@@ -162,18 +224,26 @@ function launchDockerDesktop() {
 
 async function checkDocker() {
   let result = dockerServerVersion();
-  if (result.error) {
+  if (result.error?.code === 'ENOENT') {
     fail('Docker не знайдено. Встановіть Docker Desktop: https://www.docker.com/products/docker-desktop');
   }
+  if (result.status !== 0 && isWindows && dockerProcessesRunning()) {
+    console.log(dim('  Docker Desktop ще стартує, чекаю до хвилини'));
+    result = await waitForDocker(60);
+  }
   if (result.status !== 0) {
+    if (isWindows) {
+      await stopDockerDesktop();
+      const moved = moveStaleDockerSockets();
+      if (moved.length > 0) {
+        console.log(dim(`  прибрав старі сокети Docker (${moved.join(', ')}), через них він падав після вимкнення ноутбука`));
+      }
+    }
     if (!launchDockerDesktop()) {
       fail('Docker не запущений. Відкрийте Docker Desktop, дочекайтесь старту і запустіть ще раз');
     }
-    console.log(dim('  Docker Desktop був вимкнений, запускаю його, це до двох хвилин'));
-    for (let attempt = 0; attempt < 90 && result.status !== 0; attempt += 1) {
-      await sleep(2000);
-      result = dockerServerVersion();
-    }
+    console.log(dim('  запускаю Docker Desktop, це до трьох хвилин'));
+    result = await waitForDocker(180);
     if (result.status !== 0) {
       fail('Docker Desktop не запустився за 3 хвилини. Відкрийте його вручну і запустіть ще раз');
     }
@@ -200,45 +270,78 @@ function findPython() {
   fail('Потрібен Python 3.12 або новіший: https://www.python.org/downloads/');
 }
 
-function ensureDatabaseEnv() {
-  const file = path.join(dirs.database, '.env');
-  if (existsSync(file)) {
-    done('database/.env уже є');
-    return readEnv(file);
+function secretFor(key) {
+  if (key.endsWith('_KEY')) {
+    return secret(32);
   }
-  const values = readEnv(path.join(dirs.database, '.env.example'));
-  for (const key of Object.keys(values)) {
-    if (values[key] === 'change_me') {
-      values[key] = secret(key.startsWith('SEED_') ? 16 : 24);
-    }
+  return secret(key.startsWith('SEED_') ? 16 : 24);
+}
+
+function mergeEnv(file, defaults, label) {
+  const existed = existsSync(file);
+  const values = existed ? readEnv(file) : {};
+  const added = Object.keys(defaults).filter((key) => values[key] === undefined);
+  for (const key of added) {
+    values[key] = defaults[key];
   }
-  writeEnv(file, values);
-  done('створено database/.env з випадковими паролями');
+  if (!existed) {
+    writeEnv(file, values);
+  } else if (added.length > 0) {
+    const current = readFileSync(file, 'utf8');
+    const separator = current.length === 0 || current.endsWith('\n') ? '' : '\n';
+    appendFileSync(file, `${separator}${added.map((key) => `${key}=${defaults[key]}`).join('\n')}\n`, 'utf8');
+  }
+  if (!existed) {
+    done(`створено ${label}`);
+  } else if (added.length > 0) {
+    done(`${label} доповнено: ${added.join(', ')}`);
+  } else {
+    done(`${label} уже є`);
+  }
   return values;
 }
 
+function ensureDatabaseEnv() {
+  const example = readEnv(path.join(dirs.database, '.env.example'));
+  const defaults = Object.fromEntries(
+    Object.entries(example).map(([key, value]) => [key, value === 'change_me' ? secretFor(key) : value]),
+  );
+  return mergeEnv(path.join(dirs.database, '.env'), defaults, 'database/.env');
+}
+
 function ensureBackendEnv(db) {
-  const file = path.join(dirs.backend, '.env');
-  if (existsSync(file)) {
-    done('backend/.env уже є');
-    return;
-  }
   const port = db.DB_PORT ?? '5434';
   const superuser = db.POSTGRES_USER ?? 'postgres';
   const url = (user, password, name) =>
     `postgresql+asyncpg://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${name}`;
-  writeEnv(file, {
-    ENVIRONMENT: 'development',
-    CLIENTS_DATABASE_URL: url('clients_api', db.CLIENTS_API_PASSWORD, 'parking_clients'),
-    ADMIN_CLIENTS_DATABASE_URL: url('admin_api', db.ADMIN_API_PASSWORD, 'parking_clients'),
-    ADMINS_DATABASE_URL: url('admin_api', db.ADMIN_API_PASSWORD, 'parking_admins'),
-    CLIENT_JWT_SECRET: secret(48),
-    ADMIN_JWT_SECRET: secret(48),
-    CORS_ORIGINS: `["http://localhost:${METRO_PORT}"]`,
-    TEST_CLIENTS_DATABASE_URL: url(superuser, db.POSTGRES_PASSWORD, 'parking_clients'),
-    TEST_ADMINS_DATABASE_URL: url(superuser, db.POSTGRES_PASSWORD, 'parking_admins'),
-  });
-  done('створено backend/.env');
+  mergeEnv(
+    path.join(dirs.backend, '.env'),
+    {
+      ENVIRONMENT: 'development',
+      CLIENTS_DATABASE_URL: url('clients_api', db.CLIENTS_API_PASSWORD, 'parking_clients'),
+      ADMIN_CLIENTS_DATABASE_URL: url('admin_api', db.ADMIN_API_PASSWORD, 'parking_clients'),
+      ADMINS_DATABASE_URL: url('admin_api', db.ADMIN_API_PASSWORD, 'parking_admins'),
+      DEVICES_DATABASE_URL: url('devices_api', db.DEVICES_API_PASSWORD, 'parking_clients'),
+      CLIENT_JWT_SECRET: secret(48),
+      ADMIN_JWT_SECRET: secret(48),
+      CORS_ORIGINS: `["http://localhost:${METRO_PORT}"]`,
+      TEST_CLIENTS_DATABASE_URL: url(superuser, db.POSTGRES_PASSWORD, 'parking_clients'),
+      TEST_ADMINS_DATABASE_URL: url(superuser, db.POSTGRES_PASSWORD, 'parking_admins'),
+    },
+    'backend/.env',
+  );
+}
+
+function ensureAnprEnv(db) {
+  mergeEnv(
+    path.join(dirs.anpr, '.env'),
+    {
+      API_URL: `http://127.0.0.1:${API_PORT}`,
+      ENTRY_CAMERA_KEY: db.SEED_ENTRY_CAMERA_KEY,
+      EXIT_CAMERA_KEY: db.SEED_EXIT_CAMERA_KEY,
+    },
+    'anpr/.env',
+  );
 }
 
 function lanAddress() {
@@ -297,61 +400,62 @@ function startDatabase() {
   done(applied.length > 0 ? `база запущена, нове: ${applied.length}` : 'база запущена, міграції актуальні');
 }
 
-function ensureBackend(python) {
+function ensureVenv(directory, label, python) {
   const venvPython = isWindows
-    ? path.join(dirs.backend, '.venv', 'Scripts', 'python.exe')
-    : path.join(dirs.backend, '.venv', 'bin', 'python');
+    ? path.join(directory, '.venv', 'Scripts', 'python.exe')
+    : path.join(directory, '.venv', 'bin', 'python');
   if (!existsSync(venvPython)) {
     must(
-      run(python.command, [...python.prefix, '-m', 'venv', '.venv'], { cwd: dirs.backend }),
+      run(python.command, [...python.prefix, '-m', 'venv', '.venv'], { cwd: directory }),
       'Не вдалося створити віртуальне середовище Python',
     );
   }
-  const marker = path.join(dirs.backend, '.venv', '.requirements.sha256');
-  const hash = fileHash(path.join(dirs.backend, 'requirements.txt'));
+  const marker = path.join(directory, '.venv', '.requirements.sha256');
+  const hash = fileHash(path.join(directory, 'requirements.txt'));
   if (!upToDate(marker, hash)) {
-    console.log(dim('  ставлю пакети Python, перший раз це кілька хвилин'));
+    console.log(dim(`  ставлю пакети ${label}, перший раз це кілька хвилин`));
     must(
       run(venvPython, ['-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-r', 'requirements.txt'], {
-        cwd: dirs.backend,
+        cwd: directory,
       }),
-      'Не вдалося встановити пакети Python',
+      `Не вдалося встановити пакети ${label}`,
     );
     writeFileSync(marker, hash);
   }
-  done('пакети бекенду на місці');
+  done(`пакети ${label} на місці`);
   return venvPython;
 }
 
-async function startApi(venvPython) {
-  if (!(await portFree(API_PORT))) {
-    fail(`Порт ${API_PORT} уже зайнятий. Мабуть, бекенд запущений в іншому вікні: закрийте його і спробуйте ще раз`);
+async function startPythonService({ venvPython, cwd, host, port, logName, healthPath, label }) {
+  if (!(await portFree(port))) {
+    return { ok: false, message: `порт ${port} уже зайнятий, мабуть, ${label} запущений в іншому вікні` };
   }
   mkdirSync(dirs.logs, { recursive: true });
-  const logFile = path.join(dirs.logs, 'api.log');
+  const logFile = path.join(dirs.logs, logName);
   const log = createWriteStream(logFile, { flags: 'w' });
-  const child = spawn(
-    venvPython,
-    ['-m', 'uvicorn', 'app.main:app', '--host', '0.0.0.0', '--port', String(API_PORT)],
-    { cwd: dirs.backend, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
+  const child = spawn(venvPython, ['-m', 'uvicorn', 'app.main:app', '--host', host, '--port', String(port)], {
+    cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   children.push(child);
   child.stdout.pipe(log);
   child.stderr.pipe(log);
   child.once('exit', (code) => {
     if (!shuttingDown) {
-      console.error(red(`\n[api] бекенд зупинився (код ${code}). Подробиці: .bootstrap/api.log`));
+      console.error(red(`\n[${label}] зупинився (код ${code}). Подробиці: .bootstrap/${logName}`));
     }
   });
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (child.exitCode !== null) {
-      fail(`Бекенд не запустився${tail({ stdout: existsSync(logFile) ? readFileSync(logFile, 'utf8') : '' })}`);
+      return {
+        ok: false,
+        message: `${label} не запустився${tail({ stdout: existsSync(logFile) ? readFileSync(logFile, 'utf8') : '' })}`,
+      };
     }
     try {
-      const response = await fetch(`http://127.0.0.1:${API_PORT}/health`);
+      const response = await fetch(`http://127.0.0.1:${port}${healthPath}`);
       if (response.ok) {
-        done(`API працює на порту ${API_PORT}, лог у .bootstrap/api.log`);
-        return;
+        return { ok: true, message: `${label} працює на порту ${port}, лог у .bootstrap/${logName}` };
       }
     } catch {
       await sleep(500);
@@ -359,7 +463,41 @@ async function startApi(venvPython) {
     }
     await sleep(500);
   }
-  fail('Бекенд не відповів за 30 секунд. Подробиці: .bootstrap/api.log');
+  return { ok: false, message: `${label} не відповів за 30 секунд. Подробиці: .bootstrap/${logName}` };
+}
+
+async function startApi(venvPython) {
+  const result = await startPythonService({
+    venvPython,
+    cwd: dirs.backend,
+    host: '0.0.0.0',
+    port: API_PORT,
+    logName: 'api.log',
+    healthPath: '/health',
+    label: 'API',
+  });
+  if (!result.ok) {
+    fail(result.message);
+  }
+  done(result.message);
+}
+
+async function startAnpr(venvPython) {
+  const result = await startPythonService({
+    venvPython,
+    cwd: dirs.anpr,
+    host: '127.0.0.1',
+    port: ANPR_PORT,
+    logName: 'anpr.log',
+    healthPath: '/api/state',
+    label: 'сервіс камери',
+  });
+  if (result.ok) {
+    done(result.message);
+  } else {
+    warn(`${result.message}. Додаток працюватиме, але без камери`);
+  }
+  return result.ok;
 }
 
 function ensureMobile() {
@@ -465,6 +603,7 @@ async function main() {
   step('Готую налаштування');
   const db = ensureDatabaseEnv();
   ensureBackendEnv(db);
+  ensureAnprEnv(db);
   const lan = lanAddress();
   writeMobileEnv(lan.address);
   done(`IP компа в мережі: ${lan.address} (${lan.name})`);
@@ -473,9 +612,22 @@ async function main() {
   step('Запускаю базу даних');
   startDatabase();
 
+  if (process.argv[2] === 'prepare') {
+    console.log(`\n${green('✓')} ${bold('Налаштування й база готові')}`);
+    return;
+  }
+
   step('Запускаю бекенд');
-  const venvPython = ensureBackend(python);
+  const venvPython = ensureVenv(dirs.backend, 'бекенду', python);
   await startApi(venvPython);
+
+  step('Запускаю камеру номерів');
+  const anprPython = ensureVenv(dirs.anpr, 'камери', python);
+  const cameraUrl = `http://localhost:${ANPR_PORT}`;
+  if (await startAnpr(anprPython)) {
+    openUrl(cameraUrl);
+    done(`табло камери відкрито в браузері: ${cameraUrl}`);
+  }
 
   step('Готую мобільний додаток');
   ensureMobile();
@@ -487,6 +639,7 @@ ${amber('●')} ${bold('Майже все. Як відкрити на iPhone:')}
   2. Наведіть камеру iPhone на QR-код нижче і відкрийте в Expo Go
   3. Демо-вхід: ${bold(DEMO_PHONE)}, пароль: значення SEED_CLIENT_PASSWORD у database/.env
 
+  Табло камери: ${cameraUrl}   номери для друку: ${cameraUrl}/print
   API і документація: http://${lan.address}:${API_PORT}/docs
   Зупинити: Ctrl+C. Базу потім можна вимкнути командою: node bootstrap.mjs stop
 `);

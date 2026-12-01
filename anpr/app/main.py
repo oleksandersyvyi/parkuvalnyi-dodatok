@@ -1,0 +1,150 @@
+import asyncio
+import base64
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, Literal
+
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+from app.backend import BackendClient
+from app.config import get_settings
+from app.recognizer import Recognizer, clean_text, decode_image, draw_readings, encode_jpeg
+from app.service import PlateService
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+MAX_PHOTO_BYTES = 12 * 1024 * 1024
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+LOCAL_SITES = frozenset({"same-origin", "none"})
+
+
+class GateChoice(BaseModel):
+    direction: Literal["entry", "exit"]
+
+
+class ManualPlate(BaseModel):
+    plate: str = Field(min_length=2, max_length=16)
+
+
+class CameraToggle(BaseModel):
+    enabled: bool
+
+
+def default_service() -> PlateService:
+    settings = get_settings()
+    recognizer = Recognizer(settings.detector_model, settings.ocr_model, settings.min_ocr_confidence)
+    return PlateService(settings, recognizer, BackendClient(settings.api_url))
+
+
+def create_app(service_factory: Callable[[], PlateService] = default_service, start_camera: bool | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        service = service_factory()
+        service.loop = asyncio.get_running_loop()
+        app.state.service = service
+        await service.refresh_gates()
+        consumer = asyncio.create_task(service.consume())
+        refresher = asyncio.create_task(service.keep_gates_fresh())
+        should_start = service.settings.camera_enabled if start_camera is None else start_camera
+        if should_start:
+            service.camera.start()
+        try:
+            yield
+        finally:
+            consumer.cancel()
+            refresher.cancel()
+            service.camera.stop()
+            await service.backend.close()
+
+    app = FastAPI(title="Брама · камера номерів", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def same_origin_only(request: Request, call_next):
+        if request.method not in SAFE_METHODS:
+            site = request.headers.get("sec-fetch-site")
+            origin = request.headers.get("origin")
+            host = request.headers.get("host", "")
+            if (site is not None and site not in LOCAL_SITES) or (origin is not None and urlsplit(origin).netloc != host):
+                return JSONResponse(status_code=403, content={"detail": "Запит з чужого сайту відхилено"})
+        return await call_next(request)
+
+    def service_of(request: Request) -> PlateService:
+        return request.app.state.service
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/print", include_in_schema=False)
+    async def print_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "print.html")
+
+    @app.get("/stream.mjpg", include_in_schema=False)
+    async def stream(request: Request) -> StreamingResponse:
+        service = service_of(request)
+
+        async def frames() -> AsyncIterator[bytes]:
+            while not await request.is_disconnected():
+                jpeg = service.camera.jpeg
+                if jpeg:
+                    yield b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n"
+                await asyncio.sleep(0.07)
+
+        return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
+
+    @app.get("/api/state")
+    async def state(request: Request) -> dict[str, Any]:
+        return service_of(request).state()
+
+    @app.post("/api/gate")
+    async def choose_gate(payload: GateChoice, request: Request) -> dict[str, Any]:
+        service = service_of(request)
+        service.choose_direction(payload.direction)
+        return service.state()
+
+    @app.post("/api/camera")
+    async def toggle_camera(payload: CameraToggle, request: Request) -> dict[str, Any]:
+        service = service_of(request)
+        if payload.enabled:
+            service.camera.start()
+        else:
+            await run_in_threadpool(service.camera.stop)
+        return service.state()
+
+    @app.post("/api/manual")
+    async def manual_plate(payload: ManualPlate, request: Request) -> dict[str, Any]:
+        plate = clean_text(payload.plate.translate(str.maketrans("АВЕІКМНОРСТХавеікмнорстх", "ABEIKMHOPCTXABEIKMHOPCTX")))
+        if len(plate) < 2:
+            raise HTTPException(status_code=422, detail="Введіть номер латиницею або кирилицею, наприклад AA1234BC")
+        return await service_of(request).submit(plate, 0.99, "manual")
+
+    @app.post("/api/photo")
+    async def photo(request: Request, file: UploadFile = File(...)) -> dict[str, Any]:
+        service = service_of(request)
+        data = await file.read(MAX_PHOTO_BYTES + 1)
+        if len(data) > MAX_PHOTO_BYTES:
+            raise HTTPException(status_code=413, detail="Фото завелике, максимум 12 МБ")
+        image = decode_image(data)
+        if image is None:
+            raise HTTPException(status_code=400, detail="Не вдалося відкрити зображення")
+        readings = await run_in_threadpool(service.recognizer.recognize, image)
+        annotated = encode_jpeg(draw_readings(image, readings), quality=80)
+        event = None
+        if readings:
+            best = max(readings, key=lambda reading: reading.confidence)
+            event = await service.submit(best.text, best.confidence, "photo")
+        return {
+            "event": event,
+            "found": [{"text": reading.text, "confidence": round(reading.confidence, 3)} for reading in readings],
+            "image": "data:image/jpeg;base64," + base64.b64encode(annotated).decode("ascii"),
+        }
+
+    return app
+
+
+app = create_app()

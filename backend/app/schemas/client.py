@@ -110,6 +110,7 @@ class GateRequestOut(OrmModel):
     id: uuid.UUID
     gate_id: uuid.UUID
     vehicle_id: uuid.UUID | None
+    source: str
     status: str
     denial_reason: str | None
     requested_at: datetime

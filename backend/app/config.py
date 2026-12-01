@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     clients_database_url: str
     admin_clients_database_url: str
     admins_database_url: str
+    devices_database_url: str
     database_pool_size: int = Field(default=5, ge=1, le=50)
     sql_echo: bool = False
 
@@ -33,6 +34,9 @@ class Settings(BaseSettings):
     max_failed_logins: int = Field(default=5, ge=1)
     login_lock_minutes: int = Field(default=15, ge=1)
     gate_open_cooldown_seconds: int = Field(default=5, ge=0)
+
+    plate_min_confidence: float = Field(default=0.6, ge=0, le=1)
+    plate_repeat_seconds: int = Field(default=20, ge=0)
 
     cors_origins: list[str] = Field(default_factory=list)
 

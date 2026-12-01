@@ -79,6 +79,7 @@ export type GateRequest = {
   id: string;
   gate_id: string;
   vehicle_id: string | null;
+  source: 'app' | 'camera';
   status: GateRequestStatus;
   denial_reason: DenialReason | null;
   requested_at: string;

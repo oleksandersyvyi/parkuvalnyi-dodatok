@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Брама · номери для друку</title>
+<style>
+@page { size: A4 landscape; margin: 10mm; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #0A0A0B; color: #F5F5F7; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+.controls { max-width: 900px; margin: 0 auto; padding: 24px 20px 8px; }
+.controls h1 { margin: 0 0 6px; font-size: 24px; }
+.controls p { margin: 0 0 14px; color: #8E8E93; line-height: 1.5; }
+textarea { width: 100%; min-height: 110px; border-radius: 12px; border: 1px solid #26262A; background: #1C1C1F; color: #F5F5F7; padding: 12px 14px; font: 600 16px/1.5 ui-monospace, Consolas, monospace; letter-spacing: 1px; text-transform: uppercase; }
+textarea:focus { outline: none; border-color: #FFA51F; }
+.actions { display: flex; gap: 10px; margin-top: 12px; }
+button { border: 1px solid #26262A; background: #1C1C1F; color: #F5F5F7; border-radius: 12px; padding: 10px 16px; font: 600 15px/1 inherit; cursor: pointer; }
+button.primary { background: #FFA51F; border-color: #FFA51F; color: #1A1206; font-weight: 700; }
+.sheet { padding: 16px 20px 40px; display: flex; flex-direction: column; align-items: center; gap: 8mm; }
+.plate { width: 260mm; max-width: 100%; aspect-ratio: 520 / 112; display: flex; border: 1.2mm solid #111; border-radius: 3mm; background: #FFFFFF; overflow: hidden; break-inside: avoid; }
+.band { width: 8.5%; background: #1F4FD8; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6% 0 5%; }
+.flag { width: 58%; aspect-ratio: 3 / 2; background: linear-gradient(#0057B7 50%, #FFD700 50%); }
+.band span { color: #FFD500; font-weight: 800; font-size: clamp(10px, 2.2vw, 6mm); }
+.number { flex: 1; display: flex; align-items: center; justify-content: center; color: #111; font-family: "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif; font-weight: 700; font-stretch: condensed; font-size: clamp(28px, 7.4vw, 34mm); letter-spacing: 0.06em; white-space: nowrap; }
+.caption { color: #8E8E93; font-size: 14px; margin-top: -5mm; }
+@media print {
+  html, body { background: #FFFFFF; }
+  .controls, .caption { display: none; }
+  .sheet { padding: 0; gap: 10mm; }
+  .number { font-size: 34mm; }
+  .band span { font-size: 6mm; }
+}
+</style>
+</head>
+<body>
+<div class="controls">
+  <h1>Номери для тесту камери</h1>
+  <p>Кожен рядок — окремий номер. Надрукуйте на А4 в альбомній орієнтації й покажіть аркуш у вебку, або відкрийте цю сторінку на телефоні й піднесіть екран. За замовчуванням тут демо-авто з бази: два з активним абонементом, одне заблокованого клієнта і чужий номер, якого в базі немає.</p>
+  <textarea id="plates">AA 1234 BC
+KA 7777 AI
+AI 5555 KO
+XX 0000 XX</textarea>
+  <div class="actions">
+    <button type="button" id="update">Оновити</button>
+    <button type="button" class="primary" id="print">Надрукувати</button>
+  </div>
+</div>
+<div class="sheet" id="sheet"></div>
+<script>
+const captions = {
+  AA1234BC: 'Демо-клієнт з абонементом · ворота відкриються',
+  KA7777AI: 'Демо-клієнт з абонементом · ворота відкриються',
+  AI5555KO: 'Заблокований клієнт · відмова',
+  XX0000XX: 'Немає в базі · відмова',
+};
+const cyrillic = { 'А': 'A', 'В': 'B', 'Е': 'E', 'І': 'I', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X' };
+
+function normalize(line) {
+  return line.toUpperCase().replace(/[АВЕІКМНОРСТХ]/g, (char) => cyrillic[char]).replace(/[^0-9A-Z]/g, '');
+}
+
+function pretty(plate) {
+  const match = /^([A-Z]{2})(\d{4})([A-Z]{2})$/.exec(plate);
+  return match ? `${match[1]} ${match[2]} ${match[3]}` : plate;
+}
+
+function render() {
+  const sheet = document.getElementById('sheet');
+  sheet.replaceChildren();
+  const plates = document.getElementById('plates').value.split(/\n|,/).map(normalize).filter((plate) => plate.length >= 2);
+  for (const plate of plates) {
+    const box = document.createElement('div');
+    box.className = 'plate';
+    const band = document.createElement('div');
+    band.className = 'band';
+    const flag = document.createElement('div');
+    flag.className = 'flag';
+    const code = document.createElement('span');
+    code.textContent = 'UA';
+    band.append(flag, code);
+    const number = document.createElement('div');
+    number.className = 'number';
+    number.textContent = pretty(plate);
+    box.append(band, number);
+    sheet.append(box);
+    if (captions[plate]) {
+      const caption = document.createElement('div');
+      caption.className = 'caption';
+      caption.textContent = captions[plate];
+      sheet.append(caption);
+    }
+  }
+}
+
+document.getElementById('update').addEventListener('click', render);
+document.getElementById('print').addEventListener('click', () => { render(); window.print(); });
+render();
+</script>
+</body>
+</html>

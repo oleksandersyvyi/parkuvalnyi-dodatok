@@ -38,7 +38,8 @@ def active_subscription_condition(client_id: uuid.UUID):
 
 
 async def client_has_active_subscription(session: AsyncSession, client_id: uuid.UUID) -> bool:
-    return bool(await session.scalar(select(exists().where(active_subscription_condition(client_id)))))
+    found = select(Subscription.client_id).where(active_subscription_condition(client_id)).exists()
+    return bool(await session.scalar(select(found)))
 
 
 async def _denial_reason(session: AsyncSession, settings: Settings, client_id: uuid.UUID, gate: Gate) -> str | None:

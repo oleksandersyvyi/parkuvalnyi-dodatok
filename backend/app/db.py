@@ -26,9 +26,10 @@ class Databases:
     clients: Database
     admin_clients: Database
     admins: Database
+    devices: Database
 
     async def dispose(self) -> None:
-        for database in (self.clients, self.admin_clients, self.admins):
+        for database in (self.clients, self.admin_clients, self.admins, self.devices):
             await database.dispose()
 
 
@@ -37,6 +38,7 @@ def create_databases(settings: Settings) -> Databases:
         clients=Database(settings.clients_database_url, settings.database_pool_size, settings.sql_echo),
         admin_clients=Database(settings.admin_clients_database_url, settings.database_pool_size, settings.sql_echo),
         admins=Database(settings.admins_database_url, settings.database_pool_size, settings.sql_echo),
+        devices=Database(settings.devices_database_url, settings.database_pool_size, settings.sql_echo),
     )
 
 
@@ -52,4 +54,9 @@ async def get_admin_clients_session(request: Request) -> AsyncIterator[AsyncSess
 
 async def get_admins_session(request: Request) -> AsyncIterator[AsyncSession]:
     async with request.app.state.databases.admins.sessionmaker() as session:
+        yield session
+
+
+async def get_devices_session(request: Request) -> AsyncIterator[AsyncSession]:
+    async with request.app.state.databases.devices.sessionmaker() as session:
         yield session

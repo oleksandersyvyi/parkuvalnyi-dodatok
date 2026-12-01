@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select, text
@@ -14,11 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_e
 from sqlalchemy.pool import NullPool
 
 from app.config import BACKEND_DIR
-from app.db import get_admin_clients_session, get_admins_session, get_clients_session
+from app.db import get_admin_clients_session, get_admins_session, get_clients_session, get_devices_session
 from app.main import create_app
 from app.models.admins import Admin, Role
-from app.models.clients import Client, Gate, ParkingSpot, Subscription, Tariff, Vehicle
-from app.security import hash_password
+from app.models.clients import Client, Gate, GateDevice, ParkingSpot, Subscription, Tariff, Vehicle
+from app.security import hash_password, hash_token
 
 DEFAULT_PASSWORD = "Passw0rd!test"
 
@@ -96,11 +97,17 @@ def _session_as(connection: AsyncConnection, role: str) -> Callable[[], AsyncIte
 
 
 @pytest.fixture
-async def api(db: DbHandles) -> AsyncIterator[AsyncClient]:
-    app = create_app()
-    app.dependency_overrides[get_clients_session] = _session_as(db.clients_connection, "clients_api")
-    app.dependency_overrides[get_admin_clients_session] = _session_as(db.clients_connection, "admin_api")
-    app.dependency_overrides[get_admins_session] = _session_as(db.admins_connection, "admin_api")
+def app(db: DbHandles) -> FastAPI:
+    application = create_app()
+    application.dependency_overrides[get_clients_session] = _session_as(db.clients_connection, "clients_api")
+    application.dependency_overrides[get_admin_clients_session] = _session_as(db.clients_connection, "admin_api")
+    application.dependency_overrides[get_admins_session] = _session_as(db.admins_connection, "admin_api")
+    application.dependency_overrides[get_devices_session] = _session_as(db.clients_connection, "devices_api")
+    return application
+
+
+@pytest.fixture
+async def api(app: FastAPI) -> AsyncIterator[AsyncClient]:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
 
@@ -160,6 +167,15 @@ class Factory:
                 geofence_radius_m=50 if with_location else None,
             ),
         )
+
+    async def camera(self, gate: Gate, *, active: bool = True) -> tuple[GateDevice, str]:
+        session = await self._clients()
+        api_key = uuid.uuid4().hex
+        device = await self._save(
+            session,
+            GateDevice(gate_id=gate.id, name="Тестова камера", api_key_hash=hash_token(api_key), is_active=active),
+        )
+        return device, api_key
 
     async def tariff(self, *, duration_days: int = 30, price_cents: int = 100000) -> Tariff:
         session = await self._clients()

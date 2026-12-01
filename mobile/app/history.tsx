@@ -36,7 +36,8 @@ function gateLabel(gate: Gate): string {
 function HistoryRow({ item, gateName }: { item: GateRequest; gateName: string }) {
   const visual = statusVisual(item.status);
   const reason = item.status === 'denied' && item.denial_reason ? denialMessages[item.denial_reason] : null;
-  const subtitle = reason ? `${formatDateTime(item.requested_at)} · ${reason}` : formatDateTime(item.requested_at);
+  const parts = [formatDateTime(item.requested_at), item.source === 'camera' ? 'камера' : null, reason];
+  const subtitle = parts.filter(Boolean).join(' · ');
   return (
     <View style={styles.row}>
       <View style={[styles.statusIcon, { backgroundColor: visual.background }]}>

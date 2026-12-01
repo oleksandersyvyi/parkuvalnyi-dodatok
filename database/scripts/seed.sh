@@ -6,6 +6,15 @@ export PGOPTIONS="-c client_min_messages=warning"
 : "${SEED_CLIENT_PASSWORD:?SEED_CLIENT_PASSWORD is required for seeding}"
 : "${SEED_ADMIN_EMAIL:?SEED_ADMIN_EMAIL is required for seeding}"
 : "${SEED_ADMIN_PASSWORD:?SEED_ADMIN_PASSWORD is required for seeding}"
+: "${SEED_ENTRY_CAMERA_KEY:?SEED_ENTRY_CAMERA_KEY is required for seeding}"
+: "${SEED_EXIT_CAMERA_KEY:?SEED_EXIT_CAMERA_KEY is required for seeding}"
+
+for camera_key in "$SEED_ENTRY_CAMERA_KEY" "$SEED_EXIT_CAMERA_KEY"; do
+    if [ "${#camera_key}" -lt 24 ]; then
+        echo "camera keys must be at least 24 characters long" >&2
+        exit 1
+    fi
+done
 
 run_psql() {
     psql -X -q -v ON_ERROR_STOP=1 "$@"
@@ -35,5 +44,8 @@ seed_database() {
     done
 }
 
-seed_database parking_clients /db/clients -v client_password="$SEED_CLIENT_PASSWORD"
+seed_database parking_clients /db/clients \
+    -v client_password="$SEED_CLIENT_PASSWORD" \
+    -v entry_camera_key="$SEED_ENTRY_CAMERA_KEY" \
+    -v exit_camera_key="$SEED_EXIT_CAMERA_KEY"
 seed_database parking_admins /db/admins -v admin_email="$SEED_ADMIN_EMAIL" -v admin_password="$SEED_ADMIN_PASSWORD"
