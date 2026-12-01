@@ -36,6 +36,8 @@ export const requestStatusLabels: Record<GateRequestStatus, string> = {
   expired: 'Не підтверджено',
 };
 
+export const gateNoAnswerMessage = 'Ворота не відповіли. Спробуйте ще раз';
+
 export const subscriptionStateLabels: Record<SubscriptionState, string> = {
   active: 'Діє',
   upcoming: 'Ще не почався',

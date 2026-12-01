@@ -2,6 +2,8 @@ from typing import Any
 
 import httpx
 
+DRIVER_HINT = "Протріть номерний знак або відкрийте ворота в додатку «Брама»"
+
 REASON_TEXTS = {
     None: "Ворота відкрито",
     "unknown_plate": "Номера немає в базі",
@@ -10,8 +12,8 @@ REASON_TEXTS = {
     "gate_unavailable": "Ворота на обслуговуванні",
     "controller_failed": "Збій воріт",
     "duplicate": "Вже відкрито для цього авто",
-    "low_confidence": "Номер нечіткий",
-    "unreadable_plate": "Номер не прочитано",
+    "low_confidence": DRIVER_HINT,
+    "unreadable_plate": DRIVER_HINT,
     "network_error": "Немає зв’язку з сервером",
     "invalid_device_key": "Камеру не зареєстровано на сервері",
     "server_error": "Помилка сервера",
@@ -26,7 +28,7 @@ def reason_text(decision: str, reason: str | None) -> str:
 
 class BackendClient:
     def __init__(self, api_url: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._client = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=5.0, transport=transport)
+        self._client = httpx.AsyncClient(base_url=api_url.rstrip("/"), timeout=12.0, transport=transport)
 
     async def close(self) -> None:
         await self._client.aclose()

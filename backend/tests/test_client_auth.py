@@ -7,7 +7,7 @@ from tests.conftest import DEFAULT_PASSWORD, DbHandles, Factory, bearer, login_c
 async def test_health(api: AsyncClient) -> None:
     response = await api.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "gate_controller": "simulated"}
 
 
 async def test_login_returns_tokens_and_profile_works(api: AsyncClient, factory: Factory) -> None:

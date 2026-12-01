@@ -1,7 +1,9 @@
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from fastapi import Request
 from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,22 +12,28 @@ from app.config import Settings
 from app.errors import conflict, not_found
 from app.models.clients import Gate, GateOpenRequest, Subscription, Vehicle
 from app.schemas.client import GateOpenCommand
+from app.services.gate_hardware import SimulatedGateController
 
 IN_FLIGHT_STATUSES = ("pending", "sent")
 IN_FLIGHT_TIMEOUT = timedelta(seconds=30)
+logger = logging.getLogger("brama.gate")
 
 
 class GateController(Protocol):
     async def open(self, gate: Gate, request_id: uuid.UUID) -> bool: ...
 
 
-class SimulatedGateController:
-    async def open(self, gate: Gate, request_id: uuid.UUID) -> bool:
-        return True
+def get_gate_controller(request: Request) -> GateController:
+    controller = getattr(request.app.state, "gate_controller", None)
+    return controller if controller is not None else SimulatedGateController()
 
 
-def get_gate_controller() -> GateController:
-    return SimulatedGateController()
+async def open_safely(controller: GateController, gate: Gate, request_id: uuid.UUID) -> bool:
+    try:
+        return bool(await controller.open(gate, request_id))
+    except Exception:
+        logger.exception("gate controller crashed while opening %s", gate.code)
+        return False
 
 
 def active_subscription_condition(client_id: uuid.UUID):
@@ -139,7 +147,7 @@ async def open_gate(
         raise conflict("gate_request_conflict") from exc
 
     if reason is None:
-        opened = await controller.open(gate, request.id)
+        opened = await open_safely(controller, gate, request.id)
         request.status = "opened" if opened else "failed"
         request.resolved_at = func.clock_timestamp()
 

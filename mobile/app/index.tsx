@@ -12,7 +12,7 @@ import { GateButton, type GateButtonState } from '@/components/GateButton';
 import { IconButton, Screen } from '@/components/Screen';
 import { Button, ErrorBanner } from '@/components/ui';
 import { failure, success, tap } from '@/haptics';
-import { denialMessages, directionLabels, errorMessage, requestStatusLabels } from '@/messages';
+import { denialMessages, directionLabels, errorMessage, gateNoAnswerMessage, requestStatusLabels } from '@/messages';
 import { colors, radius, space, type } from '@/theme';
 
 const RESULT_VISIBLE_MS = 5000;
@@ -136,8 +136,9 @@ export default function HomeScreen() {
         if (result.denial_reason === 'gate_unavailable') {
           void loadGates();
         }
+        const reason = result.denial_reason ? denialMessages[result.denial_reason] : null;
         showResult('denied', {
-          text: result.denial_reason ? denialMessages[result.denial_reason] : requestStatusLabels[result.status],
+          text: reason ?? (result.status === 'failed' ? gateNoAnswerMessage : requestStatusLabels[result.status]),
           tone: 'danger',
         });
       }

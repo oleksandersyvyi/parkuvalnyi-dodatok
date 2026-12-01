@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     plate_min_confidence: float = Field(default=0.6, ge=0, le=1)
     plate_repeat_seconds: int = Field(default=20, ge=0)
 
+    gate_controller: Literal["auto", "simulated", "serial"] = "auto"
+    gate_serial_port: str | None = None
+    gate_serial_baudrate: int = Field(default=115200, ge=1200)
+    gate_response_timeout_seconds: float = Field(default=2.5, gt=0, le=15)
+    gate_channels: dict[str, int] = Field(default_factory=lambda: {"MAIN_ENTRY": 1, "MAIN_EXIT": 2})
+
     cors_origins: list[str] = Field(default_factory=list)
 
 

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.models.clients import Client, Gate, GateDevice, GateOpenRequest, PlateRecognition, Vehicle
 from app.plate_text import plate_candidates
-from app.services.gates import GateController, client_has_active_subscription
+from app.services.gates import GateController, client_has_active_subscription, open_safely
 
 
 def read_plate(raw_text: str) -> str | None:
@@ -52,13 +52,6 @@ async def _find_vehicle(session: AsyncSession, candidates: list[str]):
     ).all()
     by_plate = {row.plate_number: row for row in rows}
     return next((by_plate[candidate] for candidate in candidates if candidate in by_plate), None)
-
-
-async def _open(controller: GateController, gate: Gate, request_id: uuid.UUID) -> bool:
-    try:
-        return bool(await controller.open(gate, request_id))
-    except Exception:
-        return False
 
 
 async def _decide(
@@ -109,7 +102,7 @@ async def _decide(
     recognition.gate_request_id = request_id
 
     if reason is None:
-        opened = await _open(controller, gate, request_id)
+        opened = await open_safely(controller, gate, request_id)
         await session.execute(
             update(GateOpenRequest)
             .where(GateOpenRequest.id == request_id)

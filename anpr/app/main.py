@@ -14,8 +14,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.backend import BackendClient
 from app.config import get_settings
-from app.recognizer import Recognizer, clean_text, decode_image, draw_readings, encode_jpeg
-from app.service import PlateService
+from app.recognizer import Recognizer, clean_text, decode_image, draw_readings, encode_jpeg, readable_only
+from app.service import UNREADABLE_PLATE, PlateService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_PHOTO_BYTES = 12 * 1024 * 1024
@@ -37,7 +37,13 @@ class CameraToggle(BaseModel):
 
 def default_service() -> PlateService:
     settings = get_settings()
-    recognizer = Recognizer(settings.detector_model, settings.ocr_model, settings.min_ocr_confidence)
+    recognizer = Recognizer(
+        settings.detector_model,
+        settings.ocr_model,
+        settings.min_ocr_confidence,
+        settings.min_plate_detection,
+        settings.min_plate_length,
+    )
     return PlateService(settings, recognizer, BackendClient(settings.api_url))
 
 
@@ -133,14 +139,18 @@ def create_app(service_factory: Callable[[], PlateService] = default_service, st
         if image is None:
             raise HTTPException(status_code=400, detail="Не вдалося відкрити зображення")
         readings = await run_in_threadpool(service.recognizer.recognize, image)
+        readable = readable_only(readings)
         annotated = encode_jpeg(draw_readings(image, readings), quality=80)
         event = None
-        if readings:
-            best = max(readings, key=lambda reading: reading.confidence)
+        if readable:
+            best = max(readable, key=lambda reading: reading.confidence)
             event = await service.submit(best.text, best.confidence, "photo")
+        elif readings:
+            event = await service.submit(UNREADABLE_PLATE, 0.0, "photo")
         return {
             "event": event,
-            "found": [{"text": reading.text, "confidence": round(reading.confidence, 3)} for reading in readings],
+            "unreadable": bool(readings) and not readable,
+            "found": [{"text": reading.text, "confidence": round(reading.confidence, 3)} for reading in readable],
             "image": "data:image/jpeg;base64," + base64.b64encode(annotated).decode("ascii"),
         }
 

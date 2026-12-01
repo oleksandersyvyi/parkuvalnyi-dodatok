@@ -45,6 +45,18 @@ class FakeServer:
             return httpx.Response(200, json={"gate_name": gate_name, "gate_direction": direction})
         body = json.loads(request.content)
         self.requests.append((request.url.path, key, body))
+        if body["plate"] == "?":
+            return httpx.Response(
+                201,
+                json={
+                    "id": f"event-{len(self.requests)}",
+                    "decision": "ignored",
+                    "reason": "unreadable_plate",
+                    "plate_number": None,
+                    "driver": None,
+                    "gate_name": gate_name,
+                },
+            )
         known = body["plate"] == "AA1234BC"
         return httpx.Response(
             201,
@@ -203,3 +215,23 @@ def test_voter_reset_while_adding_is_safe() -> None:
 def test_pages_are_served(client: TestClient) -> None:
     assert "Брама" in client.get("/").text
     assert "Номери для тесту камери" in client.get("/print").text
+
+
+def test_unreadable_plate_on_photo_shows_driver_hint(server: FakeServer) -> None:
+    blurry = [Reading("A?", 0.31, (40, 40, 260, 100), readable=False)]
+    with make_client(blurry, server) as blurry_client:
+        image = np.full((120, 300, 3), 180, dtype=np.uint8)
+        ok, encoded = cv2.imencode(".jpg", image)
+        assert ok
+        body = blurry_client.post("/api/photo", files={"file": ("snow.jpg", encoded.tobytes(), "image/jpeg")}).json()
+    assert body["unreadable"] is True
+    assert body["found"] == []
+    assert body["event"]["reason"] == "unreadable_plate"
+    assert body["event"]["message"] == "Протріть номерний знак або відкрийте ворота в додатку «Брама»"
+    assert server.requests[-1][2] == {"plate": "?", "confidence": 0.0}
+
+
+def test_state_reports_driver_hint_flag(client: TestClient) -> None:
+    state = client.get("/api/state").json()
+    assert state["unreadable"] is False
+    assert state["unreadable_message"] == "Протріть номерний знак або відкрийте ворота в додатку «Брама»"

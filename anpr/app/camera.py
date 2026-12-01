@@ -6,8 +6,8 @@ from collections.abc import Callable
 
 import cv2
 
-from app.recognizer import Reading, Recognizer, draw_readings, encode_jpeg
-from app.voting import Decision, PlateVoter
+from app.recognizer import Reading, Recognizer, draw_readings, encode_jpeg, readable_only
+from app.voting import Decision, PlateVoter, UnreadableWatch
 
 MAX_FAILED_READS = 60
 logger = logging.getLogger("anpr.camera")
@@ -23,7 +23,9 @@ class CameraWorker:
         width: int,
         height: int,
         recognize_every_seconds: float,
+        unreadable_after_seconds: float,
         on_decision: Callable[[Decision], None],
+        on_unreadable: Callable[[float], None],
     ) -> None:
         self._recognizer = recognizer
         self._voter = voter
@@ -32,13 +34,38 @@ class CameraWorker:
         self._height = height
         self._every = recognize_every_seconds
         self._on_decision = on_decision
+        self._on_unreadable = on_unreadable
+        self._watch = UnreadableWatch(unreadable_after_seconds)
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._hint_lock = threading.Lock()
         self._jpeg = b""
         self.status = "off"
         self.message = "Камера вимкнена"
         self.readings: list[Reading] = []
+        self.unreadable = False
+
+    def process(self, now: float, readings: list[Reading]) -> Decision | None:
+        if self._stop.is_set():
+            return None
+        self.readings = readings
+        readable = readable_only(readings)
+        decision = self._voter.add(now, [(reading.text, reading.confidence) for reading in readable])
+        if decision is not None:
+            self._on_decision(decision)
+        cooling = any(self._voter.is_cooling_down(reading.text, now) for reading in readable)
+        with self._hint_lock:
+            fired = self._watch.update(now, plate_visible=bool(readings), settled=decision is not None or cooling)
+            self.unreadable = self._watch.active
+        if fired:
+            self._on_unreadable(now)
+        return decision
+
+    def reset_hint(self) -> None:
+        with self._hint_lock:
+            self._watch.reset()
+            self.unreadable = False
 
     @property
     def jpeg(self) -> bytes:
@@ -66,6 +93,7 @@ class CameraWorker:
         self.status = "off"
         self.message = "Камера вимкнена"
         self.readings = []
+        self.reset_hint()
         with self._lock:
             self._jpeg = b""
 
@@ -112,13 +140,11 @@ class CameraWorker:
                 if now - last_recognition >= self._every:
                     last_recognition = now
                     try:
-                        self.readings = self._recognizer.recognize(frame)
+                        readings = self._recognizer.recognize(frame)
                     except Exception:
                         logger.exception("plate recognition failed")
-                        self.readings = []
-                    decision = self._voter.add(now, [(item.text, item.confidence) for item in self.readings])
-                    if decision is not None:
-                        self._on_decision(decision)
+                        readings = []
+                    self.process(now, readings)
                 image = encode_jpeg(draw_readings(frame, self.readings))
                 with self._lock:
                     self._jpeg = image

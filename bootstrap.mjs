@@ -480,6 +480,44 @@ async function startApi(venvPython) {
     fail(result.message);
   }
   done(result.message);
+  await reportGate();
+}
+
+async function gateStatus() {
+  let gate = 'auto:simulated';
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const response = await fetch(`http://127.0.0.1:${API_PORT}/health`);
+    gate = (await response.json()).gate_controller ?? 'auto:simulated';
+    if (!gate.endsWith(':checking')) {
+      break;
+    }
+    await sleep(500);
+  }
+  return gate;
+}
+
+async function reportGate() {
+  let gate;
+  try {
+    gate = await gateStatus();
+  } catch {
+    warn('не вдалося дізнатися, чи підключено моторчик воріт');
+    return;
+  }
+  const port = gate.split(':')[1];
+  if (gate === 'simulated') {
+    done('ворота: імітація, моторчик вимкнено в backend/.env (GATE_CONTROLLER=simulated)');
+  } else if (gate === 'auto:simulated') {
+    done('ворота: імітація, моторчик не підключено. Підключіть Arduino по USB, і API підхопить його сам');
+  } else if (gate === 'serial:not-found') {
+    warn('ворота: увімкнено режим моторчика, але плату Arduino не знайдено, відкриття не спрацює');
+  } else if (gate.endsWith(':no-answer')) {
+    warn(`ворота: на ${port} є пристрій, але він не відповідає. Перевірте, що плату прошито hardware/brama_gate і закрито монітор порту`);
+  } else if (gate.endsWith(':checking')) {
+    warn(`ворота: плата на ${port} ще не відповіла, перше відкриття може бути повільнішим`);
+  } else {
+    done(`ворота: моторчик на ${port}`);
+  }
 }
 
 async function startAnpr(venvPython) {
