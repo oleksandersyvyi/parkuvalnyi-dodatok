@@ -1,9 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from app.schemas.common import Email, NewPassword, OrmModel, PersonName, Phone, PlateNumber
 
@@ -88,6 +88,7 @@ class GateOut(OrmModel):
     latitude: Decimal | None
     longitude: Decimal | None
     geofence_radius_m: int | None
+    requires_location: bool = False
 
 
 class GateOpenCommand(BaseModel):
@@ -95,7 +96,7 @@ class GateOpenCommand(BaseModel):
     latitude: Decimal | None = Field(default=None, ge=-90, le=90, max_digits=9, decimal_places=6)
     longitude: Decimal | None = Field(default=None, ge=-180, le=180, max_digits=9, decimal_places=6)
     location_accuracy_m: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
-    location_captured_at: datetime | None = None
+    location_captured_at: AwareDatetime | None = None
 
     @model_validator(mode="after")
     def check_location(self) -> "GateOpenCommand":
@@ -110,8 +111,40 @@ class GateRequestOut(OrmModel):
     id: uuid.UUID
     gate_id: uuid.UUID
     vehicle_id: uuid.UUID | None
+    guest_pass_id: uuid.UUID | None
     source: str
     status: str
     denial_reason: str | None
     requested_at: datetime
     resolved_at: datetime | None
+
+
+GuestPassState = Literal["active", "upcoming", "expired", "cancelled"]
+
+
+class GuestPassCreate(BaseModel):
+    plate_number: PlateNumber
+    guest_name: PersonName | None = None
+    valid_on: date
+
+
+class GuestPassOut(BaseModel):
+    id: uuid.UUID
+    plate_number: str
+    guest_name: str | None
+    valid_on: date
+    cancelled_at: datetime | None
+    created_at: datetime
+    state: GuestPassState
+
+
+class PresenceOut(OrmModel):
+    id: uuid.UUID
+    subject: Literal["vehicle", "guest", "client"]
+    plate_number: str | None
+    guest_name: str | None = None
+    entered_at: datetime
+
+
+class PushTokenUpdate(BaseModel):
+    push_token: str = Field(min_length=1, max_length=512)

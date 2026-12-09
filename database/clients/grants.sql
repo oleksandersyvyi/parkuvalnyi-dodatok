@@ -40,6 +40,16 @@ GRANT INSERT (
 ) ON gate_open_requests TO clients_api;
 GRANT UPDATE (status, denial_reason, resolved_at) ON gate_open_requests TO clients_api;
 
+GRANT SELECT ON guest_passes TO clients_api;
+GRANT INSERT (client_id, plate_number, guest_name, valid_on) ON guest_passes TO clients_api;
+GRANT UPDATE (cancelled_at) ON guest_passes TO clients_api;
+
+GRANT SELECT (plate_number) ON plate_blacklist TO clients_api;
+
+GRANT SELECT ON parking_presence TO clients_api;
+GRANT INSERT (client_id, subject, vehicle_id, plate_number, entry_request_id) ON parking_presence TO clients_api;
+GRANT UPDATE (exit_request_id, exited_at, closed_by) ON parking_presence TO clients_api;
+
 GRANT SELECT ON
     subscriptions,
     tariffs,
@@ -62,10 +72,22 @@ GRANT SELECT ON
     client_devices,
     client_verification_codes,
     gate_open_requests,
-    active_subscriptions
+    active_subscriptions,
+    guest_passes,
+    plate_recognition_photos
 TO admin_api;
 
+GRANT INSERT (gate_id, source, admin_id, status, resolved_at) ON gate_open_requests TO admin_api;
+GRANT UPDATE (status, resolved_at) ON gate_open_requests TO admin_api;
+
+GRANT SELECT, INSERT, DELETE ON plate_blacklist TO admin_api;
+GRANT UPDATE (reason) ON plate_blacklist TO admin_api;
+
+GRANT SELECT ON parking_presence TO admin_api;
+GRANT UPDATE (exited_at, closed_by) ON parking_presence TO admin_api;
+
 GRANT SELECT, UPDATE (revoked_at) ON client_sessions TO admin_api;
+GRANT UPDATE (push_token) ON client_devices TO admin_api;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON gate_devices TO admin_api;
 GRANT SELECT ON plate_recognitions TO admin_api;
@@ -78,6 +100,16 @@ GRANT UPDATE (last_seen_at) ON gate_devices TO devices_api;
 
 GRANT SELECT, INSERT ON plate_recognitions TO devices_api;
 
-GRANT SELECT (id) ON gate_open_requests TO devices_api;
-GRANT INSERT (client_id, gate_id, vehicle_id, source, status, denial_reason, resolved_at) ON gate_open_requests TO devices_api;
+GRANT SELECT (id, client_id, gate_id, vehicle_id, guest_pass_id, source, status, resolved_at, adopted_request_id) ON gate_open_requests TO devices_api;
+GRANT INSERT (client_id, gate_id, vehicle_id, guest_pass_id, source, status, denial_reason, resolved_at, adopted_request_id) ON gate_open_requests TO devices_api;
 GRANT UPDATE (status, resolved_at) ON gate_open_requests TO devices_api;
+
+GRANT SELECT (id, client_id, plate_number, guest_name, valid_on, cancelled_at, created_at) ON guest_passes TO devices_api;
+GRANT SELECT (plate_number) ON plate_blacklist TO devices_api;
+GRANT SELECT (client_id, push_token) ON client_devices TO devices_api;
+
+GRANT SELECT ON parking_presence TO devices_api;
+GRANT INSERT (client_id, subject, vehicle_id, guest_pass_id, plate_number, entry_request_id) ON parking_presence TO devices_api;
+GRANT UPDATE (subject, vehicle_id, guest_pass_id, plate_number, exit_request_id, exited_at, closed_by) ON parking_presence TO devices_api;
+
+GRANT INSERT (recognition_id, image) ON plate_recognition_photos TO devices_api;

@@ -60,8 +60,8 @@ def make_worker(events: list[str]) -> CameraWorker:
         height=480,
         recognize_every_seconds=0.1,
         unreadable_after_seconds=2.0,
-        on_decision=lambda decision: events.append(decision.text),
-        on_unreadable=lambda now: events.append("unreadable"),
+        on_decision=lambda decision, photo: events.append(decision.text),
+        on_unreadable=lambda now, photo: events.append("unreadable"),
     )
 
 
@@ -169,7 +169,7 @@ def test_service_sends_unreadable_plate_at_most_once_per_cooldown() -> None:
     service.loop = loop
     for now in (100.0, 104.0, 114.0, 115.5, 120.0):
         service._enqueue_unreadable(now)
-    assert loop.calls == [None, None]
+    assert loop.calls == [(None, b""), (None, b"")]
 
 
 def test_switching_direction_resets_hint_and_cooldown() -> None:
@@ -182,7 +182,7 @@ def test_switching_direction_resets_hint_and_cooldown() -> None:
     service.choose_direction("exit")
     assert service.camera.unreadable is False
     service._enqueue_unreadable(3.5)
-    assert loop.calls == [None, None]
+    assert loop.calls == [(None, b""), (None, b"")]
 
 
 def test_watch_hints_next_car_in_queue_after_hold() -> None:

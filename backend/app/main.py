@@ -1,4 +1,3 @@
-import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,14 +6,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from starlette.concurrency import run_in_threadpool
 
 from app.api.admin import router as admin_router
 from app.api.client import router as client_router
 from app.api.device import router as device_router
 from app.config import get_settings
 from app.db import create_databases
-from app.services.gate_hardware import build_gate_controller
+from app.services.gates import VirtualGateController
 
 
 @asynccontextmanager
@@ -22,12 +20,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     databases = create_databases(settings)
     app.state.databases = databases
-    app.state.gate_controller = build_gate_controller(settings)
-    threading.Thread(target=app.state.gate_controller.warm_up, daemon=True).start()
+    app.state.gate_controller = VirtualGateController()
     try:
         yield
     finally:
-        app.state.gate_controller.close()
         await databases.dispose()
 
 
@@ -54,10 +50,8 @@ def create_app() -> FastAPI:
     app.include_router(device_router, prefix="/device/api/v1")
 
     @app.get("/health", tags=["system"])
-    async def health(request: Request) -> dict[str, str]:
-        controller = getattr(request.app.state, "gate_controller", None)
-        description = await run_in_threadpool(controller.describe) if controller is not None else "simulated"
-        return {"status": "ok", "gate_controller": description}
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
 
     return app
 

@@ -24,7 +24,8 @@ const dirs = {
   logs: path.join(root, '.bootstrap'),
 };
 const isWindows = process.platform === 'win32';
-const API_PORT = Number(process.env.BRAMA_API_PORT ?? 8010);
+const API_PORT = Number(process.env.BRAMA_API_PORT ?? 8030);
+const LEGACY_API_PORT = 8010;
 const ANPR_PORT = Number(process.env.BRAMA_ANPR_PORT ?? 8020);
 const METRO_PORT = Number(process.env.BRAMA_METRO_PORT ?? 8081);
 const DEMO_PHONE = '+380501112233';
@@ -325,6 +326,7 @@ function ensureBackendEnv(db) {
       CLIENT_JWT_SECRET: secret(48),
       ADMIN_JWT_SECRET: secret(48),
       CORS_ORIGINS: `["http://localhost:${METRO_PORT}"]`,
+      GATE_GEOFENCE_ENABLED: 'false',
       TEST_CLIENTS_DATABASE_URL: url(superuser, db.POSTGRES_PASSWORD, 'parking_clients'),
       TEST_ADMINS_DATABASE_URL: url(superuser, db.POSTGRES_PASSWORD, 'parking_admins'),
     },
@@ -332,9 +334,28 @@ function ensureBackendEnv(db) {
   );
 }
 
+function replaceEnvLine(file, key, from, to) {
+  if (!existsSync(file)) {
+    return false;
+  }
+  const lines = readFileSync(file, 'utf8').split('\n');
+  const index = lines.findIndex((line) => line.replace(/\r$/, '') === `${key}=${from}`);
+  if (index < 0) {
+    return false;
+  }
+  lines[index] = `${key}=${to}${lines[index].endsWith('\r') ? '\r' : ''}`;
+  writeFileSync(file, lines.join('\n'), 'utf8');
+  return true;
+}
+
 function ensureAnprEnv(db) {
+  const file = path.join(dirs.anpr, '.env');
+  const legacy = `http://127.0.0.1:${LEGACY_API_PORT}`;
+  if (API_PORT !== LEGACY_API_PORT && replaceEnvLine(file, 'API_URL', legacy, `http://127.0.0.1:${API_PORT}`)) {
+    done(`anpr/.env: API тепер на порту ${API_PORT}`);
+  }
   mergeEnv(
-    path.join(dirs.anpr, '.env'),
+    file,
     {
       API_URL: `http://127.0.0.1:${API_PORT}`,
       ENTRY_CAMERA_KEY: db.SEED_ENTRY_CAMERA_KEY,
@@ -480,44 +501,7 @@ async function startApi(venvPython) {
     fail(result.message);
   }
   done(result.message);
-  await reportGate();
-}
-
-async function gateStatus() {
-  let gate = 'auto:simulated';
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const response = await fetch(`http://127.0.0.1:${API_PORT}/health`);
-    gate = (await response.json()).gate_controller ?? 'auto:simulated';
-    if (!gate.endsWith(':checking')) {
-      break;
-    }
-    await sleep(500);
-  }
-  return gate;
-}
-
-async function reportGate() {
-  let gate;
-  try {
-    gate = await gateStatus();
-  } catch {
-    warn('не вдалося дізнатися, чи підключено моторчик воріт');
-    return;
-  }
-  const port = gate.split(':')[1];
-  if (gate === 'simulated') {
-    done('ворота: імітація, моторчик вимкнено в backend/.env (GATE_CONTROLLER=simulated)');
-  } else if (gate === 'auto:simulated') {
-    done('ворота: імітація, моторчик не підключено. Підключіть Arduino по USB, і API підхопить його сам');
-  } else if (gate === 'serial:not-found') {
-    warn('ворота: увімкнено режим моторчика, але плату Arduino не знайдено, відкриття не спрацює');
-  } else if (gate.endsWith(':no-answer')) {
-    warn(`ворота: на ${port} є пристрій, але він не відповідає. Перевірте, що плату прошито hardware/brama_gate і закрито монітор порту`);
-  } else if (gate.endsWith(':checking')) {
-    warn(`ворота: плата на ${port} ще не відповіла, перше відкриття може бути повільнішим`);
-  } else {
-    done(`ворота: моторчик на ${port}`);
-  }
+  done('ворота віртуальні: відкриття видно на табло камери і в додатку');
 }
 
 async function startAnpr(venvPython) {
@@ -677,7 +661,7 @@ ${amber('●')} ${bold('Майже все. Як відкрити на iPhone:')}
   2. Наведіть камеру iPhone на QR-код нижче і відкрийте в Expo Go
   3. Демо-вхід: ${bold(DEMO_PHONE)}, пароль: значення SEED_CLIENT_PASSWORD у database/.env
 
-  Табло камери: ${cameraUrl}   номери для друку: ${cameraUrl}/print
+  Табло камери: ${cameraUrl}
   API і документація: http://${lan.address}:${API_PORT}/docs
   Зупинити: Ctrl+C. Базу потім можна вимкнути командою: node bootstrap.mjs stop
 `);

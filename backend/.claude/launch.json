@@ -4,8 +4,8 @@
     {
       "name": "parking-api",
       "runtimeExecutable": ".venv\\Scripts\\python.exe",
-      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8010"],
-      "port": 8010
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8030"],
+      "port": 8030
     }
   ]
 }

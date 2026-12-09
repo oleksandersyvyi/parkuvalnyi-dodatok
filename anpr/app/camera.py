@@ -5,8 +5,9 @@ import time
 from collections.abc import Callable
 
 import cv2
+import numpy as np
 
-from app.recognizer import Reading, Recognizer, draw_readings, encode_jpeg, readable_only
+from app.recognizer import Reading, Recognizer, draw_readings, encode_jpeg, readable_only, snapshot_jpeg
 from app.voting import Decision, PlateVoter, UnreadableWatch
 
 MAX_FAILED_READS = 60
@@ -24,8 +25,8 @@ class CameraWorker:
         height: int,
         recognize_every_seconds: float,
         unreadable_after_seconds: float,
-        on_decision: Callable[[Decision], None],
-        on_unreadable: Callable[[float], None],
+        on_decision: Callable[[Decision, bytes], None],
+        on_unreadable: Callable[[float, bytes], None],
     ) -> None:
         self._recognizer = recognizer
         self._voter = voter
@@ -46,20 +47,20 @@ class CameraWorker:
         self.readings: list[Reading] = []
         self.unreadable = False
 
-    def process(self, now: float, readings: list[Reading]) -> Decision | None:
+    def process(self, now: float, readings: list[Reading], frame: np.ndarray | None = None) -> Decision | None:
         if self._stop.is_set():
             return None
         self.readings = readings
         readable = readable_only(readings)
         decision = self._voter.add(now, [(reading.text, reading.confidence) for reading in readable])
         if decision is not None:
-            self._on_decision(decision)
+            self._on_decision(decision, snapshot_jpeg(frame))
         cooling = any(self._voter.is_cooling_down(reading.text, now) for reading in readable)
         with self._hint_lock:
             fired = self._watch.update(now, plate_visible=bool(readings), settled=decision is not None or cooling)
             self.unreadable = self._watch.active
         if fired:
-            self._on_unreadable(now)
+            self._on_unreadable(now, snapshot_jpeg(frame))
         return decision
 
     def reset_hint(self) -> None:
@@ -144,7 +145,7 @@ class CameraWorker:
                     except Exception:
                         logger.exception("plate recognition failed")
                         readings = []
-                    self.process(now, readings)
+                    self.process(now, readings, frame)
                 image = encode_jpeg(draw_readings(frame, self.readings))
                 with self._lock:
                     self._jpeg = image

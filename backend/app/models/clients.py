@@ -1,9 +1,9 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv6Address
 
-from sqlalchemy import CHAR, REAL, ForeignKey, ForeignKeyConstraint, Numeric
+from sqlalchemy import CHAR, REAL, FetchedValue, ForeignKey, ForeignKeyConstraint, LargeBinary, Numeric
 from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -135,10 +135,17 @@ class GateOpenRequest(ClientsBase):
     __tablename__ = "gate_open_requests"
 
     id: Mapped[UuidPk]
-    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    client_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"))
     gate_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gates.id", ondelete="RESTRICT"))
     device_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("client_devices.id", ondelete="SET NULL"))
     vehicle_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vehicles.id", ondelete="SET NULL"))
+    guest_pass_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("guest_passes.id", ondelete="RESTRICT"), server_default=FetchedValue()
+    )
+    admin_id: Mapped[uuid.UUID | None] = mapped_column(server_default=FetchedValue())
+    adopted_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("gate_open_requests.id", ondelete="RESTRICT"), server_default=FetchedValue()
+    )
     idempotency_key: Mapped[uuid.UUID | None]
     source: Mapped[str] = mapped_column(server_default="app")
     status: Mapped[str] = mapped_column(server_default="pending")
@@ -185,7 +192,57 @@ class PlateRecognition(ClientsBase):
     vehicle_id: Mapped[uuid.UUID | None]
     client_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"))
     gate_request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("gate_open_requests.id", ondelete="RESTRICT"))
+    guest_pass_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("guest_passes.id", ondelete="RESTRICT"))
     decision: Mapped[str]
     reason: Mapped[str | None]
     captured_at: Mapped[datetime]
     created_at: Mapped[CreatedAt]
+
+
+class GuestPass(ClientsBase):
+    __tablename__ = "guest_passes"
+
+    id: Mapped[UuidPk]
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
+    plate_number: Mapped[str]
+    guest_name: Mapped[str | None]
+    valid_on: Mapped[date]
+    cancelled_at: Mapped[datetime | None] = mapped_column(server_default=FetchedValue())
+    created_at: Mapped[CreatedAt]
+
+
+class PlateBlacklistEntry(ClientsBase):
+    __tablename__ = "plate_blacklist"
+
+    id: Mapped[UuidPk]
+    plate_number: Mapped[str]
+    reason: Mapped[str]
+    created_by: Mapped[uuid.UUID | None]
+    created_at: Mapped[CreatedAt]
+
+
+class PlateRecognitionPhoto(ClientsBase):
+    __tablename__ = "plate_recognition_photos"
+
+    recognition_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("plate_recognitions.id", ondelete="CASCADE"), primary_key=True
+    )
+    content_type: Mapped[str] = mapped_column(server_default="image/jpeg")
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[CreatedAt]
+
+
+class ParkingPresence(ClientsBase):
+    __tablename__ = "parking_presence"
+
+    id: Mapped[UuidPk]
+    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="RESTRICT"))
+    subject: Mapped[str]
+    vehicle_id: Mapped[uuid.UUID | None]
+    guest_pass_id: Mapped[uuid.UUID | None]
+    plate_number: Mapped[str | None]
+    entry_request_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("gate_open_requests.id", ondelete="RESTRICT"))
+    entered_at: Mapped[CreatedAt]
+    exit_request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("gate_open_requests.id", ondelete="RESTRICT"))
+    exited_at: Mapped[datetime | None]
+    closed_by: Mapped[str | None]

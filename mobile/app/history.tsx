@@ -1,57 +1,59 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/endpoints';
 import type { Gate, GateRequest, GateRequestStatus } from '@/api/types';
 import { Screen } from '@/components/Screen';
-import { Chip, EmptyState, ErrorBanner } from '@/components/ui';
+import { EmptyState, ErrorBanner, StatusText, type StatusTone } from '@/components/ui';
 import { formatDateTime } from '@/format';
-import { denialMessages, directionLabels, errorMessage, requestStatusLabels } from '@/messages';
-import { colors, radius, space, type } from '@/theme';
+import { denialMessages, directionLabels, errorMessage, guestEntryLabel, requestStatusLabels } from '@/messages';
+import { colors, space, type } from '@/theme';
 
 const PAGE_SIZE = 20;
 
-type StatusVisual = {
-  icon: keyof typeof Ionicons.glyphMap;
-  color: string;
-  background: string;
-  tone: 'success' | 'danger' | 'muted';
-};
-
-function statusVisual(status: GateRequestStatus): StatusVisual {
+function statusTone(status: GateRequestStatus): StatusTone {
   if (status === 'opened') {
-    return { icon: 'checkmark', color: colors.success, background: colors.successSoft, tone: 'success' };
+    return 'success';
   }
   if (status === 'pending' || status === 'sent') {
-    return { icon: 'time-outline', color: colors.textMuted, background: colors.surfaceRaised, tone: 'muted' };
+    return 'muted';
   }
-  return { icon: 'close', color: colors.danger, background: colors.dangerSoft, tone: 'danger' };
+  return 'danger';
 }
 
 function gateLabel(gate: Gate): string {
   return gate.direction === 'both' ? gate.name : directionLabels[gate.direction];
 }
 
-function HistoryRow({ item, gateName }: { item: GateRequest; gateName: string }) {
-  const visual = statusVisual(item.status);
+function HistoryRow({
+  item,
+  gateName,
+  guestPlates,
+}: {
+  item: GateRequest;
+  gateName: string;
+  guestPlates: Record<string, string>;
+}) {
   const reason = item.status === 'denied' && item.denial_reason ? denialMessages[item.denial_reason] : null;
-  const parts = [formatDateTime(item.requested_at), item.source === 'camera' ? 'камера' : null, reason];
+  const guest = item.guest_pass_id ? guestEntryLabel(guestPlates[item.guest_pass_id]) : null;
+  const parts = [
+    formatDateTime(item.requested_at),
+    guest ? gateName : null,
+    item.source === 'camera' ? 'камера' : null,
+    reason,
+  ];
   const subtitle = parts.filter(Boolean).join(' · ');
   return (
     <View style={styles.row}>
-      <View style={[styles.statusIcon, { backgroundColor: visual.background }]}>
-        <Ionicons name={visual.icon} size={18} color={visual.color} />
-      </View>
       <View style={styles.rowText}>
         <Text style={styles.rowTitle} numberOfLines={1}>
-          {gateName}
+          {guest ?? gateName}
         </Text>
         <Text style={styles.rowSubtitle} numberOfLines={2}>
           {subtitle}
         </Text>
       </View>
-      <Chip label={requestStatusLabels[item.status]} tone={visual.tone} />
+      <StatusText label={requestStatusLabels[item.status]} tone={statusTone(item.status)} />
     </View>
   );
 }
@@ -59,6 +61,7 @@ function HistoryRow({ item, gateName }: { item: GateRequest; gateName: string })
 export default function HistoryScreen() {
   const [items, setItems] = useState<GateRequest[]>([]);
   const [gateLabels, setGateLabels] = useState<Record<string, string>>({});
+  const [guestPlates, setGuestPlates] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -74,10 +77,17 @@ export default function HistoryScreen() {
     }
   }, []);
 
+  const loadGuests = useCallback(async () => {
+    const passes = await api.guestPasses().catch(() => null);
+    if (passes) {
+      setGuestPlates(Object.fromEntries(passes.map((pass) => [pass.id, pass.plate_number])));
+    }
+  }, []);
+
   const reload = useCallback(async () => {
     const current = ++generation.current;
     try {
-      const [page] = await Promise.all([api.gateRequests(PAGE_SIZE, 0), loadGates()]);
+      const [page] = await Promise.all([api.gateRequests(PAGE_SIZE, 0), loadGates(), loadGuests()]);
       if (current !== generation.current) {
         return;
       }
@@ -87,7 +97,7 @@ export default function HistoryScreen() {
     } catch (loadError) {
       setError(errorMessage(loadError));
     }
-  }, [loadGates]);
+  }, [loadGates, loadGuests]);
 
   useEffect(() => {
     void reload().finally(() => setLoading(false));
@@ -129,7 +139,9 @@ export default function HistoryScreen() {
       <FlatList
         data={items}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <HistoryRow item={item} gateName={gateLabels[item.gate_id] ?? 'Ворота'} />}
+        renderItem={({ item }) => (
+          <HistoryRow item={item} gateName={gateLabels[item.gate_id] ?? 'Ворота'} guestPlates={guestPlates} />
+        )}
         ItemSeparatorComponent={Separator}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -149,11 +161,7 @@ export default function HistoryScreen() {
           loading ? (
             <ActivityIndicator color={colors.accent} style={styles.loader} />
           ) : error ? undefined : (
-            <EmptyState
-              icon="time-outline"
-              title="Ще немає відкриттів"
-              text="Тут з’являться всі ваші запити на відкриття воріт"
-            />
+            <EmptyState title="Поки порожньо" text="Тут буде видно, коли і які ворота ви відкривали." />
           )
         }
         ListFooterComponent={
@@ -185,25 +193,15 @@ const styles = StyleSheet.create({
     marginVertical: space.lg,
   },
   separator: {
-    height: space.sm,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    paddingHorizontal: space.lg,
+    paddingHorizontal: space.xs,
     paddingVertical: space.md,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  statusIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   rowText: {
     flex: 1,

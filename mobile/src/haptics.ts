@@ -20,3 +20,9 @@ export function failure(): void {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => undefined);
   }
 }
+
+export function light(): void {
+  if (enabled) {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+  }
+}

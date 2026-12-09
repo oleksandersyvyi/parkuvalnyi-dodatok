@@ -15,7 +15,7 @@ async def test_login_and_me(api: AsyncClient, factory: Factory, db: DbHandles) -
     assert body["id"] == str(admin.id)
     assert body["role"] == "superadmin"
     assert "admins.write" in body["permissions"]
-    assert len(body["permissions"]) == 16
+    assert len(body["permissions"]) == 21
 
     entries = await audit_entries(db, action="auth.login", entity_id=str(admin.id))
     assert len(entries) == 1

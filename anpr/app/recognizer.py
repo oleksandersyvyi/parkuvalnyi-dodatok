@@ -11,6 +11,9 @@ BOX_COLOR = (31, 165, 255)
 UNREADABLE_COLOR = (78, 90, 255)
 TEXT_COLOR = (20, 18, 26)
 MIN_PLATE_LENGTH = 6
+SNAPSHOT_MAX_WIDTH = 640
+SNAPSHOT_QUALITY = 70
+SNAPSHOT_MAX_BYTES = 512 * 1024
 
 
 @dataclass(frozen=True)
@@ -107,3 +110,25 @@ def decode_image(data: bytes) -> np.ndarray | None:
     array = np.frombuffer(data, dtype=np.uint8)
     image = cv2.imdecode(array, cv2.IMREAD_COLOR)
     return image if image is not None and image.size > 0 else None
+
+
+def snapshot_jpeg(
+    frame: np.ndarray | None,
+    max_width: int = SNAPSHOT_MAX_WIDTH,
+    quality: int = SNAPSHOT_QUALITY,
+    max_bytes: int = SNAPSHOT_MAX_BYTES,
+) -> bytes:
+    if frame is None or frame.size == 0:
+        return b""
+    try:
+        height, width = frame.shape[:2]
+        if width > max_width:
+            size = (max_width, max(1, round(height * max_width / width)))
+            frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        for attempt in (quality, quality // 2):
+            data = encode_jpeg(frame, quality=attempt)
+            if data and len(data) <= max_bytes:
+                return data
+    except cv2.error:
+        return b""
+    return b""

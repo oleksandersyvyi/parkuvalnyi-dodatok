@@ -10,7 +10,7 @@ ANPR_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ANPR_DIR / ".env", env_file_encoding="utf-8", extra="ignore")
 
-    api_url: str = "http://127.0.0.1:8010"
+    api_url: str = "http://127.0.0.1:8030"
     entry_camera_key: str = Field(min_length=24)
     exit_camera_key: str = Field(min_length=24)
 
@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     vote_min_count: int = Field(default=3, ge=1)
     resend_after_seconds: float = Field(default=15.0, ge=0)
     unreadable_after_seconds: float = Field(default=2.5, gt=0)
+    gate_poll_seconds: float = Field(default=1.0, gt=0)
+    barrier_open_seconds: float = Field(default=5.0, gt=0)
 
 
 @lru_cache

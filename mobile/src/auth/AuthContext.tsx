@@ -4,6 +4,7 @@ import { ApiError, onSessionChange, restoreSession, setSession } from '@/api/cli
 import { api } from '@/api/endpoints';
 import type { Profile } from '@/api/types';
 import { getDeviceInfo } from '@/device';
+import { registerPushToken, unregisterPushToken } from '@/push';
 
 type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
 
@@ -55,6 +56,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const profileId = profile?.id ?? null;
+
+  useEffect(() => {
+    if (status === 'signedIn' && profileId) {
+      void registerPushToken();
+    }
+  }, [status, profileId]);
+
   const signIn = useCallback(async (phone: string, password: string) => {
     const tokens = await api.login(phone, password, await getDeviceInfo());
     await setSession(tokens);
@@ -63,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    await unregisterPushToken();
     await api.logout().catch(() => undefined);
     try {
       await setSession(null);

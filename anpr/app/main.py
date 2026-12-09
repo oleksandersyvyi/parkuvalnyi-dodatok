@@ -1,6 +1,6 @@
 import asyncio
 import base64
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -8,19 +8,22 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from app.backend import BackendClient
 from app.config import get_settings
-from app.recognizer import Recognizer, clean_text, decode_image, draw_readings, encode_jpeg, readable_only
+from app.barriers import DIRECTIONS
+from app.recognizer import Recognizer, clean_text, decode_image, draw_readings, encode_jpeg, readable_only, snapshot_jpeg
 from app.service import UNREADABLE_PLATE, PlateService
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 MAX_PHOTO_BYTES = 12 * 1024 * 1024
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 LOCAL_SITES = frozenset({"same-origin", "none"})
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 
 class GateChoice(BaseModel):
@@ -47,15 +50,21 @@ def default_service() -> PlateService:
     return PlateService(settings, recognizer, BackendClient(settings.api_url))
 
 
-def create_app(service_factory: Callable[[], PlateService] = default_service, start_camera: bool | None = None) -> FastAPI:
+def create_app(
+    service_factory: Callable[[], PlateService] = default_service,
+    start_camera: bool | None = None,
+    allowed_hosts: Sequence[str] = LOCAL_HOSTS,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         service = service_factory()
         service.loop = asyncio.get_running_loop()
         app.state.service = service
         await service.refresh_gates()
+        await service.poll_gate_events_once()
         consumer = asyncio.create_task(service.consume())
         refresher = asyncio.create_task(service.keep_gates_fresh())
+        poller = asyncio.create_task(service.follow_gate_events())
         should_start = service.settings.camera_enabled if start_camera is None else start_camera
         if should_start:
             service.camera.start()
@@ -64,10 +73,12 @@ def create_app(service_factory: Callable[[], PlateService] = default_service, st
         finally:
             consumer.cancel()
             refresher.cancel()
+            poller.cancel()
             service.camera.stop()
             await service.backend.close()
 
     app = FastAPI(title="Брама · камера номерів", lifespan=lifespan)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     @app.middleware("http")
     async def same_origin_only(request: Request, call_next):
@@ -85,10 +96,6 @@ def create_app(service_factory: Callable[[], PlateService] = default_service, st
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
-
-    @app.get("/print", include_in_schema=False)
-    async def print_page() -> FileResponse:
-        return FileResponse(STATIC_DIR / "print.html")
 
     @app.get("/stream.mjpg", include_in_schema=False)
     async def stream(request: Request) -> StreamingResponse:
@@ -112,6 +119,19 @@ def create_app(service_factory: Callable[[], PlateService] = default_service, st
         service = service_of(request)
         service.choose_direction(payload.direction)
         return service.state()
+
+    @app.post("/api/gates/{direction}/open")
+    async def open_gate(direction: str, request: Request) -> dict[str, Any]:
+        if direction not in DIRECTIONS:
+            raise HTTPException(status_code=404, detail="Таких воріт немає")
+        return await service_of(request).open_manually(direction)
+
+    @app.get("/api/events/{event_id}/photo", include_in_schema=False)
+    async def event_photo(event_id: str, request: Request) -> Response:
+        photo = service_of(request).photo(event_id)
+        if photo is None:
+            raise HTTPException(status_code=404, detail="Фото немає")
+        return Response(content=photo, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
     @app.post("/api/camera")
     async def toggle_camera(payload: CameraToggle, request: Request) -> dict[str, Any]:
@@ -142,11 +162,13 @@ def create_app(service_factory: Callable[[], PlateService] = default_service, st
         readable = readable_only(readings)
         annotated = encode_jpeg(draw_readings(image, readings), quality=80)
         event = None
-        if readable:
-            best = max(readable, key=lambda reading: reading.confidence)
-            event = await service.submit(best.text, best.confidence, "photo")
-        elif readings:
-            event = await service.submit(UNREADABLE_PLATE, 0.0, "photo")
+        if readings:
+            snapshot = await run_in_threadpool(snapshot_jpeg, image)
+            if readable:
+                best = max(readable, key=lambda reading: reading.confidence)
+                event = await service.submit(best.text, best.confidence, "photo", snapshot)
+            else:
+                event = await service.submit(UNREADABLE_PLATE, 0.0, "photo", snapshot)
         return {
             "event": event,
             "unreadable": bool(readings) and not readable,

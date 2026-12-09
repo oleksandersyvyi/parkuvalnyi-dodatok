@@ -1,19 +1,11 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ApiError } from '@/api/client';
 import { api } from '@/api/endpoints';
 import type { Vehicle } from '@/api/types';
 import { Screen } from '@/components/Screen';
-import { Button, Card, EmptyState, ErrorBanner, Plate, SectionTitle, TextField } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorBanner, Plate, SectionTitle, TextButton, TextField } from '@/components/ui';
 import { confirmAction } from '@/confirm';
 import { formatPlate } from '@/format';
 import { errorMessage } from '@/messages';
@@ -120,13 +112,7 @@ export default function VehiclesScreen() {
         ) : null}
 
         {vehicles !== null && vehicles.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="car-outline"
-              title="Ще немає авто"
-              text="Додайте авто, на якому заїжджаєте на паркінг"
-            />
-          </Card>
+          <EmptyState title="Авто ще не додано" text="Додайте номер, і камера впізнаватиме вас на в’їзді." />
         ) : null}
 
         {vehicles !== null && vehicles.length > 0 ? (
@@ -147,20 +133,13 @@ export default function VehiclesScreen() {
                       </Text>
                     ) : null}
                   </View>
-                  <Pressable
-                    accessibilityRole="button"
+                  <TextButton
+                    label="Видалити"
                     accessibilityLabel={`Видалити ${formatPlate(vehicle.plate_number)}`}
-                    disabled={deleting}
-                    hitSlop={10}
+                    tone="danger"
+                    loading={deleting}
                     onPress={() => void remove(vehicle)}
-                    style={({ pressed }) => [styles.deleteButton, pressed && styles.deletePressed]}
-                  >
-                    {deleting ? (
-                      <ActivityIndicator color={colors.danger} />
-                    ) : (
-                      <Ionicons name="trash-outline" size={20} color={colors.danger} />
-                    )}
-                  </Pressable>
+                  />
                 </View>
               );
             })}
@@ -242,17 +221,6 @@ const styles = StyleSheet.create({
   vehicleMeta: {
     ...type.caption,
     color: colors.textMuted,
-  },
-  deleteButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.dangerSoft,
-  },
-  deletePressed: {
-    opacity: 0.7,
   },
   form: {
     padding: space.lg,

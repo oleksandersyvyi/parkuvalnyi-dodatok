@@ -17,7 +17,7 @@ from app.api.admin.common import (
 )
 from app.api.admin.deps import AuditorDep, CurrentAdmin, Limit, Offset, require_permission
 from app.api.deps import AdminClientsDb
-from app.models.clients import Client, ClientSession, Subscription, Vehicle
+from app.models.clients import Client, ClientDevice, ClientSession, Subscription, Vehicle
 from app.schemas.admin import (
     AdminClientCreate,
     AdminClientDetail,
@@ -133,6 +133,12 @@ async def update_client(
             update(ClientSession)
             .where(ClientSession.client_id == client.id, ClientSession.revoked_at.is_(None))
             .values(revoked_at=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
+        )
+        await db.execute(
+            update(ClientDevice)
+            .where(ClientDevice.client_id == client.id, ClientDevice.push_token.is_not(None))
+            .values(push_token=None)
             .execution_options(synchronize_session=False)
         )
     await commit_or_conflict(db, CLIENT_CONFLICTS)

@@ -1,10 +1,18 @@
 from fastapi import APIRouter, status
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from app.api.client.deps import CurrentClientDep
 from app.api.deps import ClientsDb
 from app.errors import conflict, violated_constraint
-from app.schemas.client import ClientProfile, ClientProfileUpdate, ClientProfileWithAccess, PasswordChangeRequest
+from app.models.clients import ClientDevice
+from app.schemas.client import (
+    ClientProfile,
+    ClientProfileUpdate,
+    ClientProfileWithAccess,
+    PasswordChangeRequest,
+    PushTokenUpdate,
+)
 from app.services.client_auth import change_client_password
 from app.services.gates import client_has_active_subscription
 
@@ -47,3 +55,33 @@ async def change_password(payload: PasswordChangeRequest, current: CurrentClient
         current_password=payload.current_password,
         new_password=payload.new_password,
     )
+
+
+@router.put("/push-token", status_code=status.HTTP_204_NO_CONTENT)
+async def set_push_token(payload: PushTokenUpdate, current: CurrentClientDep, db: ClientsDb) -> None:
+    device_id = current.session.device_id
+    if device_id is None:
+        raise conflict("device_unknown")
+    await db.execute(
+        update(ClientDevice)
+        .where(ClientDevice.push_token == payload.push_token, ClientDevice.id != device_id)
+        .values(push_token=None)
+    )
+    await db.execute(
+        update(ClientDevice)
+        .where(ClientDevice.id == device_id, ClientDevice.client_id == current.client.id)
+        .values(push_token=payload.push_token)
+    )
+    await db.commit()
+
+
+@router.delete("/push-token", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_push_token(current: CurrentClientDep, db: ClientsDb) -> None:
+    device_id = current.session.device_id
+    if device_id is not None:
+        await db.execute(
+            update(ClientDevice)
+            .where(ClientDevice.id == device_id, ClientDevice.client_id == current.client.id)
+            .values(push_token=None)
+        )
+        await db.commit()

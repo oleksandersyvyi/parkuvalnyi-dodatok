@@ -443,8 +443,8 @@ SELECT pg_temp.assert_true('foreign keys: recognition vehicle is a (vehicle_id, 
                       JOIN pg_attribute a ON a.attrelid = conrelid AND a.attnum = k.attnum) = ARRAY['vehicle_id']
      FROM pg_constraint
      WHERE conrelid = 'plate_recognitions'::regclass AND conname = 'plate_recognitions_vehicle_fkey' AND contype = 'f'));
-SELECT pg_temp.assert_true('foreign keys: plate_recognitions has exactly the five expected foreign keys',
-    (SELECT count(*) FROM pg_constraint WHERE conrelid = 'plate_recognitions'::regclass AND contype = 'f') = 5);
+SELECT pg_temp.assert_true('foreign keys: plate_recognitions has exactly the six expected foreign keys',
+    (SELECT count(*) FROM pg_constraint WHERE conrelid = 'plate_recognitions'::regclass AND contype = 'f') = 6);
 
 SELECT pg_temp.finish();
 ROLLBACK;

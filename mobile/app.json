@@ -18,7 +18,23 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Брама перевіряє, що ви поруч із воротами",
+          "locationAlwaysAndWhenInUsePermission": "Брама перевіряє, що ви поруч із воротами",
+          "locationAlwaysPermission": "Брама перевіряє, що ви поруч із воротами",
+          "locationFullAccuracyPermission": "Брамі потрібне точне місцезнаходження, щоб перевірити, що ви поруч із воротами",
+          "motionUsagePermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#FFA51F"
+        }
+      ]
     ]
   }
 }

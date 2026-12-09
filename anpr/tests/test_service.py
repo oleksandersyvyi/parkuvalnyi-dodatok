@@ -1,84 +1,13 @@
-import json
+import base64
 from collections.abc import Iterator
 
 import cv2
-import httpx
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.backend import BackendClient
-from app.config import Settings
-from app.main import create_app
 from app.recognizer import Reading
-from app.service import PlateService
-
-ENTRY_KEY = "entry-camera-key-0123456789"
-EXIT_KEY = "exit-camera-key-01234567890"
-
-
-class FakeRecognizer:
-    def __init__(self, readings: list[Reading]) -> None:
-        self.readings = readings
-
-    def warm_up(self) -> None:
-        return None
-
-    def recognize(self, frame: np.ndarray) -> list[Reading]:
-        return self.readings
-
-
-class FakeServer:
-    def __init__(self) -> None:
-        self.requests: list[tuple[str, str, dict]] = []
-        self.offline = False
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        if self.offline:
-            raise httpx.ConnectError("offline", request=request)
-        key = request.headers.get("X-Device-Key")
-        gates = {ENTRY_KEY: ("Головний в’їзд", "entry"), EXIT_KEY: ("Головний виїзд", "exit")}
-        if key not in gates:
-            return httpx.Response(401, json={"detail": "invalid_device_key"})
-        gate_name, direction = gates[key]
-        if request.url.path == "/device/api/v1/me":
-            return httpx.Response(200, json={"gate_name": gate_name, "gate_direction": direction})
-        body = json.loads(request.content)
-        self.requests.append((request.url.path, key, body))
-        if body["plate"] == "?":
-            return httpx.Response(
-                201,
-                json={
-                    "id": f"event-{len(self.requests)}",
-                    "decision": "ignored",
-                    "reason": "unreadable_plate",
-                    "plate_number": None,
-                    "driver": None,
-                    "gate_name": gate_name,
-                },
-            )
-        known = body["plate"] == "AA1234BC"
-        return httpx.Response(
-            201,
-            json={
-                "id": f"event-{len(self.requests)}",
-                "decision": "opened" if known else "denied",
-                "reason": None if known else "unknown_plate",
-                "plate_number": body["plate"],
-                "driver": "Сашко С." if known else None,
-                "gate_name": gate_name,
-            },
-        )
-
-
-def make_client(readings: list[Reading], server: FakeServer) -> TestClient:
-    settings = Settings(_env_file=None, entry_camera_key=ENTRY_KEY, exit_camera_key=EXIT_KEY, camera_enabled=False)
-
-    def factory() -> PlateService:
-        backend = BackendClient("http://backend.test", transport=httpx.MockTransport(server))
-        return PlateService(settings, FakeRecognizer(readings), backend)
-
-    return TestClient(create_app(service_factory=factory, start_camera=False))
+from tests.fakes import ENTRY_KEY, EXIT_KEY, FakeServer, make_client
 
 
 @pytest.fixture
@@ -184,7 +113,7 @@ def test_cross_site_posts_are_rejected(client: TestClient, server: FakeServer) -
     same_site = client.post(
         "/api/manual",
         json={"plate": "AA1234BC"},
-        headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"},
+        headers={"Origin": "http://127.0.0.1:8020", "Sec-Fetch-Site": "same-origin"},
     )
     assert same_site.status_code == 200
 
@@ -214,7 +143,7 @@ def test_voter_reset_while_adding_is_safe() -> None:
 
 def test_pages_are_served(client: TestClient) -> None:
     assert "Брама" in client.get("/").text
-    assert "Номери для тесту камери" in client.get("/print").text
+    assert client.get("/print").status_code == 404
 
 
 def test_unreadable_plate_on_photo_shows_driver_hint(server: FakeServer) -> None:
@@ -228,7 +157,9 @@ def test_unreadable_plate_on_photo_shows_driver_hint(server: FakeServer) -> None
     assert body["found"] == []
     assert body["event"]["reason"] == "unreadable_plate"
     assert body["event"]["message"] == "Протріть номерний знак або відкрийте ворота в додатку «Брама»"
-    assert server.requests[-1][2] == {"plate": "?", "confidence": 0.0}
+    sent = server.requests[-1][2]
+    assert (sent["plate"], sent["confidence"]) == ("?", 0.0)
+    assert base64.b64decode(sent["photo_jpeg_base64"]).startswith(b"\xff\xd8")
 
 
 def test_state_reports_driver_hint_flag(client: TestClient) -> None:

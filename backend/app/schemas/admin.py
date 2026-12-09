@@ -19,6 +19,8 @@ SpotType = Literal["standard", "disabled", "ev", "motorcycle", "large"]
 GateDirection = Literal["entry", "exit", "both"]
 GateStatus = Literal["active", "maintenance", "disabled"]
 GateRequestStatus = Literal["pending", "sent", "opened", "denied", "failed", "expired"]
+GateRequestSource = Literal["app", "camera", "admin", "operator"]
+RecognitionDecision = Literal["opened", "denied", "ignored"]
 AdminStatus = Literal["active", "disabled"]
 
 
@@ -249,10 +251,13 @@ class AdminGateOut(OrmModel):
 
 class AdminGateRequestOut(OrmModel):
     id: uuid.UUID
-    client_id: uuid.UUID
+    client_id: uuid.UUID | None
     gate_id: uuid.UUID
     device_id: uuid.UUID | None
     vehicle_id: uuid.UUID | None
+    guest_pass_id: uuid.UUID | None
+    admin_id: uuid.UUID | None
+    source: str
     status: str
     denial_reason: str | None
     client_latitude: Decimal | None
@@ -305,3 +310,63 @@ class AuditOut(OrmModel):
     details: dict[str, Any]
     ip_address: IPv4Address | IPv6Address | None
     created_at: datetime
+
+
+BlacklistReason = Annotated[str, Field(min_length=1, max_length=200), AfterValidator(strip_text)]
+
+
+class BlacklistCreate(BaseModel):
+    plate_number: PlateNumber
+    reason: BlacklistReason
+
+
+class BlacklistUpdate(BaseModel):
+    reason: BlacklistReason
+
+
+class BlacklistOut(OrmModel):
+    id: uuid.UUID
+    plate_number: str
+    reason: str
+    created_by: uuid.UUID | None
+    created_at: datetime
+
+
+class AdminPresenceOut(BaseModel):
+    id: uuid.UUID
+    client_id: uuid.UUID
+    client_name: str
+    subject: str
+    vehicle_id: uuid.UUID | None
+    guest_pass_id: uuid.UUID | None
+    plate_number: str | None
+    entry_request_id: uuid.UUID
+    entered_at: datetime
+    exit_request_id: uuid.UUID | None
+    exited_at: datetime | None
+    closed_by: str | None
+
+
+class AdminRecognitionOut(BaseModel):
+    id: uuid.UUID
+    device_id: uuid.UUID
+    gate_id: uuid.UUID
+    raw_text: str
+    plate_number: str | None
+    confidence: float
+    decision: str
+    reason: str | None
+    vehicle_id: uuid.UUID | None
+    client_id: uuid.UUID | None
+    guest_pass_id: uuid.UUID | None
+    gate_request_id: uuid.UUID | None
+    captured_at: datetime
+    created_at: datetime
+    has_photo: bool
+
+
+class AdminManualOpenOut(BaseModel):
+    id: uuid.UUID
+    gate_id: uuid.UUID
+    status: Literal["opened", "failed"]
+    source: Literal["admin"]

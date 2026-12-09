@@ -41,9 +41,11 @@ export default function LoginScreen() {
         automaticallyAdjustKeyboardInsets
       >
         <View style={styles.brand}>
-          <BrandMark size={72} />
-          <Text style={styles.title}>Брама</Text>
-          <Text style={styles.subtitle}>Відкривайте ворота паркінгу одним дотиком</Text>
+          <View style={styles.brandRow}>
+            <BrandMark size={36} />
+            <Text style={styles.title}>Брама</Text>
+          </View>
+          <Text style={styles.subtitle}>Увійдіть, щоб відкривати ворота паркінгу з телефону.</Text>
         </View>
 
         <View style={styles.form}>
@@ -75,7 +77,7 @@ export default function LoginScreen() {
           <Button label="Увійти" onPress={submit} loading={loading} style={styles.submit} />
         </View>
 
-        <Text style={styles.hint}>Немає акаунта? Зверніться до адміністратора паркінгу.</Text>
+        <Text style={styles.hint}>Немає акаунта? Його створює адміністратор паркінгу.</Text>
       </ScrollView>
     </Screen>
   );
@@ -93,18 +95,21 @@ const styles = StyleSheet.create({
     gap: space.xxl,
   },
   brand: {
+    gap: space.md,
+  },
+  brandRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
   },
   title: {
     ...type.hero,
     color: colors.text,
-    marginTop: space.sm,
   },
   subtitle: {
     ...type.body,
     color: colors.textMuted,
-    textAlign: 'center',
+    lineHeight: 22,
   },
   form: {
     gap: space.lg,
@@ -114,7 +119,6 @@ const styles = StyleSheet.create({
   },
   hint: {
     ...type.caption,
-    color: colors.textFaint,
-    textAlign: 'center',
+    color: colors.textMuted,
   },
 });

@@ -14,12 +14,13 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.config import BACKEND_DIR
+from app.config import BACKEND_DIR, get_settings
 from app.db import get_admin_clients_session, get_admins_session, get_clients_session, get_devices_session
 from app.main import create_app
 from app.models.admins import Admin, Role
 from app.models.clients import Client, Gate, GateDevice, ParkingSpot, Subscription, Tariff, Vehicle
 from app.security import hash_password, hash_token
+from app.services.push import PushMessage
 
 DEFAULT_PASSWORD = "Passw0rd!test"
 
@@ -96,9 +97,25 @@ def _session_as(connection: AsyncConnection, role: str) -> Callable[[], AsyncIte
     return dependency
 
 
+class RecordingPushSender:
+    def __init__(self) -> None:
+        self.sent: list[PushMessage] = []
+
+    async def send(self, messages: list[PushMessage]) -> None:
+        self.sent.extend(messages)
+
+
 @pytest.fixture
-def app(db: DbHandles) -> FastAPI:
+def push_sender() -> RecordingPushSender:
+    return RecordingPushSender()
+
+
+@pytest.fixture
+def app(db: DbHandles, push_sender: RecordingPushSender) -> FastAPI:
     application = create_app()
+    settings = get_settings().model_copy(update={"gate_geofence_enabled": False, "push_notifications_enabled": True})
+    application.dependency_overrides[get_settings] = lambda: settings
+    application.state.push_sender = push_sender
     application.dependency_overrides[get_clients_session] = _session_as(db.clients_connection, "clients_api")
     application.dependency_overrides[get_admin_clients_session] = _session_as(db.clients_connection, "admin_api")
     application.dependency_overrides[get_admins_session] = _session_as(db.admins_connection, "admin_api")
@@ -154,13 +171,14 @@ class Factory:
         session = await self._clients()
         return await self._save(session, Vehicle(client_id=client.id, plate_number=plate_number or random_plate()))
 
-    async def gate(self, *, status: str = "active", with_location: bool = True) -> Gate:
+    async def gate(self, *, status: str = "active", with_location: bool = True, direction: str = "both") -> Gate:
         session = await self._clients()
         return await self._save(
             session,
             Gate(
                 code=random_code("G"),
                 name="Тестові ворота",
+                direction=direction,
                 status=status,
                 latitude=Decimal("50.450000") if with_location else None,
                 longitude=Decimal("30.520000") if with_location else None,

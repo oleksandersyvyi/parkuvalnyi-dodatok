@@ -4,12 +4,12 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/endpoints';
-import type { Subscription, SubscriptionState } from '@/api/types';
+import type { GuestPass, Subscription, SubscriptionState } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { confirmAction } from '@/confirm';
 import { Screen } from '@/components/Screen';
-import { Button, Card, Chip, EmptyState, ErrorBanner, ListRow, SectionTitle } from '@/components/ui';
-import { formatDate, formatPhone, initials } from '@/format';
+import { Button, Card, EmptyState, ErrorBanner, ListRow, StatusText, type StatusTone } from '@/components/ui';
+import { capitalize, formatDate, formatPhone } from '@/format';
 import { errorMessage, subscriptionStateLabels } from '@/messages';
 import { colors, space, type } from '@/theme';
 
@@ -21,13 +21,28 @@ const stateOrder: Record<SubscriptionState, number> = {
   cancelled: 4,
 };
 
-const stateTone: Record<SubscriptionState, 'success' | 'accent' | 'danger' | 'muted'> = {
+const stateTone: Record<SubscriptionState, StatusTone> = {
   active: 'success',
   upcoming: 'accent',
   suspended: 'danger',
   expired: 'muted',
   cancelled: 'muted',
 };
+
+function subscriptionDetails(item: Subscription): string {
+  const period =
+    item.state === 'upcoming'
+      ? `з ${formatDate(item.starts_at)}`
+      : item.state === 'expired'
+        ? `закінчився ${formatDate(item.ends_at)}`
+        : `до ${formatDate(item.ends_at)}`;
+  const spot = item.parking_spot_code ? `місце ${item.parking_spot_code}` : 'будь-яке вільне місце';
+  return capitalize(`${period} · ${spot}`);
+}
+
+function plannedGuests(passes: GuestPass[]): number {
+  return passes.filter((pass) => pass.state === 'active' || pass.state === 'upcoming').length;
+}
 
 function relevantSubscriptions(items: Subscription[]): Subscription[] {
   const sorted = [...items].sort(
@@ -41,12 +56,19 @@ export default function ProfileScreen() {
   const { profile, reloadProfile, signOut } = useAuth();
   const [subscriptions, setSubscriptions] = useState<Subscription[] | null>(null);
   const [vehicleCount, setVehicleCount] = useState<number | null>(null);
+  const [guestCount, setGuestCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      void api
+        .guestPasses()
+        .then((passes) => {
+          if (active) setGuestCount(plannedGuests(passes));
+        })
+        .catch(() => undefined);
       (async () => {
         try {
           const [loadedSubscriptions, vehicles] = await Promise.all([api.subscriptions(), api.vehicles(), reloadProfile()]);
@@ -77,9 +99,6 @@ export default function ProfileScreen() {
       <ScrollView contentContainerStyle={styles.container}>
         {profile && (
           <View style={styles.identity}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{initials(profile.first_name, profile.last_name)}</Text>
-            </View>
             <Text style={styles.name}>
               {profile.first_name} {profile.last_name}
             </Text>
@@ -90,18 +109,13 @@ export default function ProfileScreen() {
 
         {error ? <ErrorBanner message={error} /> : null}
 
-        <SectionTitle>Абонемент</SectionTitle>
         {subscriptions === null ? (
           <Card style={styles.loadingCard}>
             <ActivityIndicator color={colors.accent} />
           </Card>
         ) : subscriptions.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="card-outline"
-              title="Абонемента немає"
-              text="Зверніться до адміністратора паркінгу, щоб оформити абонемент."
-            />
+          <Card style={styles.subscription}>
+            <EmptyState title="Абонемента немає" text="Оформити його можна в адміністратора паркінгу." />
           </Card>
         ) : (
           <View style={styles.stack}>
@@ -111,27 +125,26 @@ export default function ProfileScreen() {
                   <Text style={styles.tariff} numberOfLines={1}>
                     {item.tariff_name ?? 'Абонемент'}
                   </Text>
-                  <Chip label={subscriptionStateLabels[item.state]} tone={stateTone[item.state]} />
+                  <StatusText label={subscriptionStateLabels[item.state]} tone={stateTone[item.state]} />
                 </View>
-                <View style={styles.facts}>
-                  <Fact label="Паркомісце" value={item.parking_spot_code ?? 'Будь-яке вільне'} />
-                  <Fact
-                    label={item.state === 'upcoming' ? 'Початок' : item.state === 'expired' ? 'Завершився' : 'Діє до'}
-                    value={formatDate(item.state === 'upcoming' ? item.starts_at : item.ends_at)}
-                  />
-                </View>
+                <Text style={styles.details}>{subscriptionDetails(item)}</Text>
               </Card>
             ))}
           </View>
         )}
 
-        <SectionTitle>Акаунт</SectionTitle>
-        <Card>
+        <Card style={styles.menu}>
           <ListRow
             icon="car-outline"
             title="Мої авто"
             subtitle={vehicleCount === null ? undefined : vehicleCount === 0 ? 'Ще не додано' : `Додано: ${vehicleCount}`}
             onPress={() => router.push('/vehicles')}
+          />
+          <ListRow
+            icon="people-outline"
+            title="Гостьові перепустки"
+            subtitle={guestCount === null ? undefined : guestCount === 0 ? 'Немає запланованих' : `Заплановано: ${guestCount}`}
+            onPress={() => router.push('/guests')}
           />
           <ListRow icon="time-outline" title="Історія відкриттів" onPress={() => router.push('/history')} />
           <ListRow icon="key-outline" title="Змінити пароль" onPress={() => router.push('/password')} last />
@@ -144,40 +157,16 @@ export default function ProfileScreen() {
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.fact}>
-      <Text style={styles.factLabel}>{label}</Text>
-      <Text style={styles.factValue}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: space.lg,
     paddingBottom: space.xxl,
   },
   identity: {
-    alignItems: 'center',
-    paddingVertical: space.xl,
-    gap: space.xs,
-  },
-  avatar: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: colors.accentSoft,
-    borderWidth: 1,
-    borderColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.md,
-  },
-  avatarText: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: colors.accent,
+    paddingTop: space.md,
+    paddingBottom: space.xl,
+    paddingHorizontal: space.xs,
+    gap: 2,
   },
   name: {
     ...type.title,
@@ -190,7 +179,7 @@ const styles = StyleSheet.create({
   },
   contactMuted: {
     ...type.caption,
-    color: colors.textFaint,
+    color: colors.textMuted,
   },
   loadingCard: {
     paddingVertical: space.xl,
@@ -200,8 +189,9 @@ const styles = StyleSheet.create({
     gap: space.md,
   },
   subscription: {
-    padding: space.lg,
-    gap: space.lg,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    gap: space.xs,
   },
   subscriptionHead: {
     flexDirection: 'row',
@@ -214,22 +204,12 @@ const styles = StyleSheet.create({
     color: colors.text,
     flex: 1,
   },
-  facts: {
-    flexDirection: 'row',
-    gap: space.lg,
-  },
-  fact: {
-    flex: 1,
-    gap: 4,
-  },
-  factLabel: {
+  details: {
     ...type.caption,
     color: colors.textMuted,
   },
-  factValue: {
-    ...type.body,
-    fontWeight: '600',
-    color: colors.text,
+  menu: {
+    marginTop: space.lg,
   },
   logout: {
     marginTop: space.xxl,

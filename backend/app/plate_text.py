@@ -35,3 +35,9 @@ def plate_candidates(raw_text: str) -> list[str]:
         if PLATE_PATTERN.fullmatch(candidate) and candidate not in candidates:
             candidates.append(candidate)
     return candidates
+
+
+def display_plate(plate: str) -> str:
+    if len(plate) == 8 and plate[:2].isalpha() and plate[2:6].isdigit() and plate[6:].isalpha():
+        return f"{plate[:2]} {plate[2:6]} {plate[6:]}"
+    return plate

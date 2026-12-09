@@ -23,41 +23,40 @@
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
 button, input { font: inherit; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 28px; }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 700; letter-spacing: 0.2px; }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; }
 .brand small { color: var(--muted); font-weight: 500; font-size: 14px; }
-.mark { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; color: var(--on-accent); font-weight: 900; }
-.link { color: var(--accent); text-decoration: none; font-weight: 600; font-size: 14px; }
+.mark { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: var(--on-accent); font-weight: 900; }
 main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); gap: 20px; padding: 0 28px 28px; }
 @media (max-width: 1000px) { main { grid-template-columns: 1fr; } header { padding: 16px; } main { padding: 0 16px 16px; } }
 .column { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 18px; }
-.card h2 { margin: 0 0 14px; font-size: 13px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; color: var(--muted); }
-.video { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 14px; overflow: hidden; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 600; color: var(--text); }
+.video { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
 .video img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .video img[hidden] { display: none; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--muted); background: rgba(10, 10, 11, 0.86); font-size: 16px; }
 .overlay[hidden] { display: none; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
-.chip { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 6px 12px; background: var(--raised); color: var(--muted); font-size: 13px; font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .chip.running .dot { background: var(--success); }
 .chip.starting .dot { background: var(--accent); }
 .chip.unavailable .dot { background: var(--danger); }
 .readings { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.button { border: 1px solid var(--border); background: var(--raised); color: var(--text); border-radius: 12px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
+.button { border: 1px solid var(--border); background: var(--raised); color: var(--text); border-radius: 8px; padding: 10px 16px; font-weight: 600; cursor: pointer; }
 .button:hover { border-color: var(--faint); }
-.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .button:disabled { opacity: 0.5; cursor: default; }
-.segment { display: flex; padding: 4px; border-radius: 999px; background: var(--raised); border: 1px solid var(--border); }
-.segment button { flex: 1; border: 0; background: transparent; color: var(--muted); border-radius: 999px; padding: 10px 12px; font-weight: 600; cursor: pointer; }
-.segment button.active { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.segment { display: flex; padding: 3px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.segment button { flex: 1; border: 0; background: transparent; color: var(--muted); border-radius: 8px; padding: 9px 12px; font-weight: 500; cursor: pointer; }
+.segment button.active { background: var(--raised); color: var(--text); font-weight: 600; }
 .warning { margin-top: 10px; color: var(--danger); font-size: 13px; }
-.banner { border-radius: 20px; padding: 26px 20px; text-align: center; background: var(--raised); transition: background 0.25s ease, color 0.25s ease; }
-.banner .title { font-size: 42px; font-weight: 800; letter-spacing: 3px; }
-.banner .subtitle { margin-top: 8px; font-size: 18px; font-weight: 600; min-height: 24px; }
-.banner.opened { background: linear-gradient(160deg, #5EEDB5, #16A974); color: #04251A; }
-.banner.denied, .banner.error { background: linear-gradient(160deg, #FF8A7F, #D9362B); color: #2A0603; }
-.banner.ignored { background: linear-gradient(160deg, #FFC35A, #F0750F); color: var(--on-accent); }
+.banner { border-radius: 12px; padding: 24px 20px; text-align: center; background: var(--raised); transition: background 0.25s ease, color 0.25s ease; }
+.banner .title { font-size: 42px; font-weight: 700; }
+.banner .subtitle { margin-top: 6px; font-size: 17px; font-weight: 500; min-height: 24px; }
+.banner.opened { background: var(--success); color: var(--bg); }
+.banner.denied, .banner.error { background: var(--danger); color: var(--bg); }
+.banner.ignored { background: var(--accent); color: var(--on-accent); }
 .banner.idle .title { color: var(--muted); }
 .banner.idle .subtitle { color: var(--faint); }
 .plate { display: inline-flex; align-items: stretch; margin-top: 16px; border: 2px solid #0F0F12; border-radius: 7px; overflow: hidden; background: #F2F2EE; }
@@ -65,29 +64,33 @@ main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr
 .plate .band { background: #1F4FD8; color: #FFD500; font-size: 11px; font-weight: 800; display: flex; align-items: flex-end; padding: 0 6px 5px; }
 .plate .number { color: #111114; font-size: 30px; font-weight: 800; letter-spacing: 2px; padding: 4px 14px; font-variant-numeric: tabular-nums; }
 form { display: flex; gap: 10px; }
-.input { flex: 1; min-width: 0; height: 46px; border-radius: 12px; border: 1px solid var(--border); background: var(--raised); color: var(--text); padding: 0 14px; text-transform: uppercase; letter-spacing: 1px; }
+.input { flex: 1; min-width: 0; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--raised); color: var(--text); padding: 0 14px; text-transform: uppercase; letter-spacing: 1px; }
 .input:focus { outline: none; border-color: var(--accent); }
 .hint { margin: 10px 0 0; color: var(--faint); font-size: 13px; line-height: 1.45; }
 .error-text { margin: 10px 0 0; color: var(--danger); font-size: 13px; min-height: 18px; }
-.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 1.5px dashed var(--border); border-radius: 14px; padding: 18px; color: var(--muted); cursor: pointer; text-align: center; }
+.drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 1px dashed var(--border); border-radius: 8px; padding: 18px; color: var(--muted); cursor: pointer; text-align: center; }
 .drop:hover { border-color: var(--accent); color: var(--text); }
 .drop input { display: none; }
-.preview { margin-top: 12px; width: 100%; border-radius: 12px; display: block; }
+.preview { margin-top: 12px; width: 100%; border-radius: 8px; display: block; }
 .preview[hidden] { display: none; }
-.events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.event { display: grid; grid-template-columns: 10px 1fr auto; gap: 12px; align-items: center; background: var(--raised); border-radius: 12px; padding: 10px 12px; }
-.event .marker { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
+.events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.event { display: grid; grid-template-columns: 8px 64px 1fr auto; gap: 12px; align-items: center; padding: 10px 2px; border-top: 1px solid var(--border); }
+.event:first-child { border-top: 0; }
+.thumb { width: 64px; height: 40px; border-radius: 4px; overflow: hidden; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border); color: var(--faint); font-size: 10px; text-decoration: none; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+a.thumb:hover { border-color: var(--accent); }
+.event .marker { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .event.opened .marker { background: var(--success); }
 .event.denied .marker, .event.error .marker { background: var(--danger); }
 .event.ignored .marker { background: var(--accent); }
 .event .main { min-width: 0; }
-.event .plate-text { font-weight: 700; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+.event .plate-text { font-weight: 600; font-variant-numeric: tabular-nums; }
 .event .meta { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .event .time { color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
 .empty { color: var(--faint); font-size: 14px; text-align: center; padding: 14px 0; }
-.demo { border: 1px dashed var(--border); border-radius: 20px; padding: 0 14px; }
+.demo { border: 1px dashed var(--border); border-radius: 12px; padding: 0 14px; }
 .demo[open] { padding-bottom: 14px; }
-.demo summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 4px; font-weight: 700; }
+.demo summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 4px; font-weight: 600; }
 .demo summary::-webkit-details-marker { display: none; }
 .demo summary small { color: var(--faint); font-weight: 500; font-size: 13px; }
 .demo summary::after { content: "▾"; color: var(--muted); margin-left: auto; transition: transform 0.2s ease; }
@@ -95,14 +98,51 @@ form { display: flex; gap: 10px; }
 .demo .card { margin-top: 14px; background: var(--raised); }
 .demo .input { background: var(--surface); }
 .demo-note { margin: 0 4px; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.banner.unreadable { background: linear-gradient(160deg, #FFC35A, #F0750F); color: var(--on-accent); }
+.banner.unreadable { background: var(--accent); color: var(--on-accent); }
 .banner.unreadable .subtitle { font-size: 17px; line-height: 1.4; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.card .card-head h2 { margin: 0; }
+.sound { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 8px; padding: 5px 10px; font-size: 13px; cursor: pointer; }
+.sound:hover { border-color: var(--faint); }
+.sound[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+.barriers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 520px) { .barriers { grid-template-columns: 1fr; } }
+.barrier { display: flex; flex-direction: column; gap: 8px; min-width: 0; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; padding: 12px; transition: border-color 0.3s ease; }
+.barrier.open { border-color: var(--success); }
+.barrier-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.barrier-title strong { font-size: 16px; }
+.barrier-title small { color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barrier svg { display: block; width: 100%; height: 150px; }
+.barrier .ground { fill: var(--border); }
+.barrier .cabinet { fill: #303036; stroke: #3C3C43; stroke-width: 1.5; }
+.barrier .rest { fill: #3C3C43; }
+.barrier .arm { transform-box: view-box; transform-origin: 36px 122px; transition: transform 0.8s cubic-bezier(0.45, 0, 0.25, 1); }
+.barrier.open .arm { transform: rotate(-82deg); }
+.barrier .arm-body { fill: #F5F5F7; }
+.barrier .arm-stripes { stroke: var(--danger); stroke-width: 10; stroke-dasharray: 12 12; }
+.barrier .hub { fill: #F5F5F7; stroke: #303036; stroke-width: 3; }
+.barrier .lamp { fill: var(--danger); transition: fill 0.3s ease; }
+.barrier.open .lamp { fill: var(--success); }
+.barrier-status { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 15px; }
+.barrier-status .dot { background: var(--danger); }
+.barrier.open .barrier-status { color: var(--success); }
+.barrier.open .barrier-status .dot { background: var(--success); }
+.barrier.offline:not(.open) .barrier-status { color: var(--danger); font-size: 13px; }
+.barrier-countdown { color: var(--muted); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; }
+.barrier-caption { color: var(--faint); font-size: 13px; line-height: 1.4; min-height: 36px; overflow-wrap: anywhere; }
+.barrier.open .barrier-caption { color: var(--text); }
+.countdown { height: 4px; border-radius: 999px; background: var(--border); overflow: hidden; }
+.countdown span { display: block; height: 100%; width: 0; background: var(--success); transition: width 0.2s linear; }
+.barrier .button { width: 100%; }
+.barrier-error { color: var(--danger); font-size: 13px; min-height: 18px; }
+@media (prefers-reduced-motion: reduce) {
+  .barrier, .barrier .arm, .barrier .lamp, .countdown span, .banner, .demo summary::after { transition: none; }
+}
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><div class="mark">Б</div><div>Брама <small>· камера номерів</small></div></div>
-  <a class="link" href="/print" target="_blank">Надрукувати номери для тесту</a>
 </header>
 <main>
   <div class="column">
@@ -133,10 +173,39 @@ form { display: flex; gap: 10px; }
       <div class="warning" id="gateWarning" hidden></div>
     </section>
     <section class="banner idle" id="banner" aria-live="polite">
-      <div class="title" id="bannerTitle">ЧЕКАЮ АВТО</div>
+      <div class="title" id="bannerTitle">Чекаю авто</div>
       <div class="subtitle" id="bannerSubtitle">Під’їжджайте до камери</div>
       <div class="plate" id="bannerPlate" hidden><div class="band">UA</div><div class="number" id="bannerNumber"></div></div>
     </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>Шлагбауми</h2>
+        <button class="sound" id="soundToggle" type="button" aria-pressed="false">Звук: вимк.</button>
+      </div>
+      <div class="barriers" id="barriers"></div>
+    </section>
+    <template id="barrierTemplate">
+      <article class="barrier">
+        <div class="barrier-title"><strong data-role="title"></strong><small data-role="gate"></small></div>
+        <svg viewBox="0 0 160 172" aria-hidden="true" focusable="false">
+          <rect class="ground" x="4" y="164" width="152" height="3" rx="1.5"/>
+          <rect class="rest" x="140" y="131" width="6" height="33" rx="2"/>
+          <rect class="rest" x="134" y="127" width="18" height="4" rx="2"/>
+          <rect class="cabinet" x="21" y="116" width="30" height="48" rx="6"/>
+          <circle class="lamp" cx="36" cy="146" r="5"/>
+          <g class="arm">
+            <rect class="arm-body" x="30" y="117" width="120" height="10" rx="5"/>
+            <line class="arm-stripes" x1="50" y1="122" x2="146" y2="122"/>
+          </g>
+          <circle class="hub" cx="36" cy="122" r="7"/>
+        </svg>
+        <div class="barrier-status"><span class="dot"></span><span data-role="status" aria-live="polite">Закрито</span><span class="barrier-countdown" data-role="countdown"></span></div>
+        <div class="barrier-caption" data-role="caption">Ще не відкривались</div>
+        <div class="countdown" aria-hidden="true"><span data-role="progress"></span></div>
+        <button class="button" type="button" data-role="openButton">Відкрити вручну</button>
+        <div class="barrier-error" data-role="error" role="status"></div>
+      </article>
+    </template>
     <details class="demo" id="demo">
       <summary>
         <span>Режим демонстрації</span>
@@ -169,6 +238,10 @@ const BANNER_SECONDS = 7;
 const SOURCE_LABELS = { camera: 'камера', manual: 'демо · вручну', photo: 'демо · фото' };
 const UNREADABLE_REASONS = ['unreadable_plate', 'low_confidence'];
 const DEMO_OPEN_KEY = 'brama.demo.open';
+const SOUND_KEY = 'brama.sound';
+const DIRECTIONS = ['entry', 'exit'];
+const BARRIER_TITLES = { entry: 'В’їзд', exit: 'Виїзд' };
+const ERROR_SECONDS = 6;
 const elements = {
   stream: document.getElementById('stream'),
   overlay: document.getElementById('overlay'),
@@ -190,9 +263,17 @@ const elements = {
   photoInput: document.getElementById('photoInput'),
   photoError: document.getElementById('photoError'),
   photoPreview: document.getElementById('photoPreview'),
+  barriers: document.getElementById('barriers'),
+  barrierTemplate: document.getElementById('barrierTemplate'),
+  soundToggle: document.getElementById('soundToggle'),
 };
 let current = null;
 let streamStarted = false;
+let journalKey = null;
+let seenBarrierEvents = null;
+let audioContext = null;
+let soundOn = readSoundSetting();
+const barrierViews = {};
 
 function formatPlate(plate) {
   const match = /^([A-Z]{2})(\d{4})([A-Z]{2})$/.exec(plate || '');
@@ -201,6 +282,16 @@ function formatPlate(plate) {
 
 function formatTime(iso) {
   return new Date(iso).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function personOf(event) {
+  if (!event.guest) return event.driver || '';
+  const guest = event.guest_name ? `Гість ${event.guest_name}` : 'Гість';
+  return event.driver ? `${guest} · пропуск: ${event.driver}` : guest;
+}
+
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
 async function api(path, options) {
@@ -215,18 +306,19 @@ async function api(path, options) {
 
 function bannerFor(event) {
   if (event.decision === 'opened') {
-    return { kind: 'opened', title: 'ВІДКРИТО', subtitle: event.driver ? `${event.driver} · ${event.gate_name}` : event.message };
+    const person = personOf(event);
+    return { kind: 'opened', title: 'Відкрито', subtitle: person ? `${person} · ${event.gate_name}` : event.message };
   }
   if (event.decision === 'ignored' && UNREADABLE_REASONS.includes(event.reason)) {
-    return { kind: 'unreadable', title: 'НОМЕР НЕ РОЗПІЗНАНО', subtitle: event.message };
+    return { kind: 'unreadable', title: 'Номер не розпізнано', subtitle: event.message };
   }
   if (event.decision === 'ignored') {
-    return { kind: 'ignored', title: event.reason === 'duplicate' ? 'ВЖЕ ВІДКРИТО' : 'ЗАЧЕКАЙТЕ', subtitle: event.message };
+    return { kind: 'ignored', title: event.reason === 'duplicate' ? 'Уже відкрито' : 'Зачекайте', subtitle: event.message };
   }
   if (event.decision === 'error') {
-    return { kind: 'error', title: 'ПОМИЛКА', subtitle: event.message };
+    return { kind: 'error', title: 'Помилка', subtitle: event.message };
   }
-  return { kind: 'denied', title: 'СТОП', subtitle: event.message };
+  return { kind: 'denied', title: 'Стоп', subtitle: event.message };
 }
 
 function renderBanner(data) {
@@ -245,18 +337,43 @@ function renderBanner(data) {
   }
   if (data.unreadable) {
     elements.banner.className = 'banner unreadable';
-    elements.bannerTitle.textContent = 'НОМЕР НЕ РОЗПІЗНАНО';
+    elements.bannerTitle.textContent = 'Номер не розпізнано';
     elements.bannerSubtitle.textContent = data.unreadable_message;
     elements.bannerPlate.hidden = true;
     return;
   }
   elements.banner.className = 'banner idle';
-  elements.bannerTitle.textContent = 'ЧЕКАЮ АВТО';
+  elements.bannerTitle.textContent = 'Чекаю авто';
   elements.bannerSubtitle.textContent = data.camera.status === 'running' ? 'Під’їжджайте до камери' : 'Камера не працює, можна ввести номер вручну';
   elements.bannerPlate.hidden = true;
 }
 
+function thumbnailFor(event) {
+  if (!event.photo) {
+    const blank = document.createElement('span');
+    blank.className = 'thumb';
+    blank.textContent = 'без фото';
+    return blank;
+  }
+  const link = document.createElement('a');
+  link.className = 'thumb';
+  link.href = event.photo;
+  link.target = '_blank';
+  link.rel = 'noopener';
+  link.title = 'Відкрити кадр';
+  const image = document.createElement('img');
+  image.src = event.photo;
+  image.alt = 'Кадр у момент рішення';
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  link.append(image);
+  return link;
+}
+
 function renderEvents(events) {
+  const key = events.map((event) => event.id).join('|');
+  if (key === journalKey) return;
+  journalKey = key;
   elements.events.replaceChildren();
   if (events.length === 0) {
     const empty = document.createElement('li');
@@ -277,15 +394,146 @@ function renderEvents(events) {
     plate.textContent = event.plate && event.plate !== '?' ? formatPlate(event.plate) : 'Номер не розпізнано';
     const meta = document.createElement('div');
     meta.className = 'meta';
-    const who = event.driver ? ` · ${event.driver}` : '';
+    const person = personOf(event);
+    const who = person ? ` · ${person}` : '';
     meta.textContent = `${event.message}${who} · ${event.gate_name} · ${SOURCE_LABELS[event.source] || event.source}`;
+    meta.title = meta.textContent;
     main.append(plate, meta);
     const time = document.createElement('span');
     time.className = 'time';
     time.textContent = formatTime(event.time);
-    item.append(marker, main, time);
+    item.append(marker, thumbnailFor(event), main, time);
     elements.events.append(item);
   }
+}
+
+function readSoundSetting() {
+  try {
+    return localStorage.getItem(SOUND_KEY) === '1';
+  } catch (error) {
+    return false;
+  }
+}
+
+function renderSoundToggle() {
+  const waiting = soundOn && (!audioContext || audioContext.state !== 'running');
+  elements.soundToggle.textContent = soundOn ? 'Звук: увімк.' : 'Звук: вимк.';
+  elements.soundToggle.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  elements.soundToggle.title = waiting ? 'Браузер увімкне звук після першого натискання на сторінці' : '';
+}
+
+function unlockAudio() {
+  if (!soundOn) return;
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return;
+  if (!audioContext) {
+    audioContext = new AudioContextClass();
+    audioContext.addEventListener('statechange', renderSoundToggle);
+  }
+  if (audioContext.state === 'suspended') {
+    audioContext.resume().catch(() => renderSoundToggle());
+  }
+}
+
+function chime() {
+  if (!soundOn || !audioContext || audioContext.state !== 'running') return;
+  const start = audioContext.currentTime + 0.02;
+  for (const [frequency, offset] of [[880, 0], [1318.5, 0.16]]) {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(frequency, start + offset);
+    gain.gain.setValueAtTime(0.0001, start + offset);
+    gain.gain.exponentialRampToValueAtTime(0.22, start + offset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.3);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(start + offset);
+    oscillator.stop(start + offset + 0.32);
+  }
+}
+
+function showBarrierError(view, message) {
+  clearTimeout(view.errorTimer);
+  view.error.textContent = message;
+  if (message) {
+    view.errorTimer = setTimeout(() => { view.error.textContent = ''; }, ERROR_SECONDS * 1000);
+  }
+}
+
+async function openGate(direction) {
+  const view = barrierViews[direction];
+  view.openButton.disabled = true;
+  showBarrierError(view, '');
+  try {
+    const result = await api(`/api/gates/${direction}/open`, { method: 'POST' });
+    if (!result.ok) showBarrierError(view, result.message || 'Не вдалося відкрити ворота');
+    await refresh();
+  } catch (error) {
+    showBarrierError(view, error instanceof TypeError ? 'Немає зв’язку з сервером' : error.message);
+  } finally {
+    view.openButton.disabled = false;
+  }
+}
+
+function buildBarriers() {
+  for (const direction of DIRECTIONS) {
+    const node = elements.barrierTemplate.content.firstElementChild.cloneNode(true);
+    node.dataset.direction = direction;
+    const view = { node, deadline: 0, total: 5, label: '', openedAt: null, online: null, errorTimer: null };
+    for (const part of node.querySelectorAll('[data-role]')) {
+      view[part.dataset.role] = part;
+    }
+    view.title.textContent = BARRIER_TITLES[direction];
+    view.openButton.addEventListener('click', () => openGate(direction));
+    barrierViews[direction] = view;
+    elements.barriers.append(node);
+  }
+}
+
+function lastOpeningText(view) {
+  if (!view.label) return 'Ще не відкривались';
+  const moment = view.openedAt ? new Date(view.openedAt) : null;
+  const time = moment && !Number.isNaN(moment.getTime()) ? `${formatTime(view.openedAt)} · ` : '';
+  return `Востаннє: ${time}${view.label}`;
+}
+
+function tickBarriers() {
+  const now = performance.now();
+  for (const direction of DIRECTIONS) {
+    const view = barrierViews[direction];
+    const remaining = Math.max(0, (view.deadline - now) / 1000);
+    const open = remaining > 0;
+    const offline = view.online === false;
+    view.node.classList.toggle('open', open);
+    view.node.classList.toggle('offline', offline);
+    setText(view.status, open ? 'Відкрито' : offline ? 'Немає зв’язку з сервером' : 'Закрито');
+    setText(view.countdown, open ? `· закриється через ${Math.ceil(remaining)} с` : '');
+    setText(view.caption, open ? view.label : lastOpeningText(view));
+    view.progress.style.width = open ? `${Math.min(100, (remaining / view.total) * 100)}%` : '0%';
+  }
+}
+
+function renderBarriers(data) {
+  const barriers = data.barriers;
+  if (!barriers) return;
+  let fresh = false;
+  for (const direction of DIRECTIONS) {
+    const barrier = barriers[direction];
+    const view = barrierViews[direction];
+    if (!barrier) continue;
+    if (seenBarrierEvents && barrier.event_id && barrier.event_id !== seenBarrierEvents[direction]) fresh = true;
+    const gateName = data.gates[direction];
+    setText(view.gate, gateName && gateName !== BARRIER_TITLES[direction] ? gateName : '');
+    view.total = barrier.open_seconds || 5;
+    view.deadline = barrier.open ? performance.now() + barrier.closes_in * 1000 : 0;
+    view.label = barrier.caption || '';
+    view.openedAt = barrier.opened_at;
+    view.online = barrier.online;
+  }
+  seenBarrierEvents = Object.fromEntries(DIRECTIONS.map((direction) => [direction, barriers[direction] ? barriers[direction].event_id : null]));
+  if (fresh) chime();
+  tickBarriers();
 }
 
 function render(data) {
@@ -317,6 +565,7 @@ function render(data) {
   elements.gateWarning.textContent = registered ? '' : 'Ця камера не зареєстрована на сервері або сервер недоступний';
   renderBanner(data);
   renderEvents(data.events);
+  renderBarriers(data);
 }
 
 async function refresh() {
@@ -397,8 +646,31 @@ demo.addEventListener('toggle', () => {
   }
 });
 
+function saveSoundSetting() {
+  try {
+    localStorage.setItem(SOUND_KEY, soundOn ? '1' : '0');
+  } catch (error) {
+    return;
+  }
+}
+
+elements.soundToggle.addEventListener('click', () => {
+  soundOn = !soundOn;
+  saveSoundSetting();
+  renderSoundToggle();
+  if (!soundOn) return;
+  unlockAudio();
+  if (audioContext) audioContext.resume().then(chime, renderSoundToggle);
+});
+document.addEventListener('pointerdown', unlockAudio);
+document.addEventListener('keydown', unlockAudio);
+
+buildBarriers();
+renderSoundToggle();
+tickBarriers();
 refresh();
 setInterval(refresh, 600);
+setInterval(tickBarriers, 200);
 </script>
 </body>
 </html>

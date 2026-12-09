@@ -1,7 +1,7 @@
 import { readSecure, writeSecure } from '@/auth/storage';
 import type { TokenPair } from '@/api/types';
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8010').replace(/\/+$/, '');
+const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8030').replace(/\/+$/, '');
 const REFRESH_TOKEN_KEY = 'brama.refresh_token';
 const REQUEST_TIMEOUT_MS = 12000;
 
@@ -17,7 +17,7 @@ export class ApiError extends Error {
 }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
   auth?: boolean;

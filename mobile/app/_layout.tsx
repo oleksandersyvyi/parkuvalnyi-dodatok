@@ -29,6 +29,7 @@ function RootNavigator() {
         <Stack.Screen name="index" />
         <Stack.Screen name="profile" />
         <Stack.Screen name="vehicles" />
+        <Stack.Screen name="guests" />
         <Stack.Screen name="history" />
         <Stack.Screen name="password" />
       </Stack.Protected>

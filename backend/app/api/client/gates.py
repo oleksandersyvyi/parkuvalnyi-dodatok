@@ -9,15 +9,18 @@ from app.api.deps import ClientsDb, SettingsDep
 from app.errors import not_found
 from app.models.clients import Gate, GateOpenRequest
 from app.schemas.client import GateOpenCommand, GateOut, GateRequestOut
-from app.services.gates import GateController, get_gate_controller, open_gate
+from app.services.gates import GateController, get_gate_controller, open_gate, requires_location
 
 router = APIRouter(tags=["client-gates"])
 
 
 @router.get("/gates", response_model=list[GateOut])
-async def list_gates(current: CurrentClientDep, db: ClientsDb) -> list[Gate]:
+async def list_gates(current: CurrentClientDep, db: ClientsDb, settings: SettingsDep) -> list[GateOut]:
     result = await db.scalars(select(Gate).where(Gate.status != "disabled").order_by(Gate.name))
-    return list(result)
+    return [
+        GateOut.model_validate(gate).model_copy(update={"requires_location": requires_location(settings, gate)})
+        for gate in result
+    ]
 
 
 @router.post("/gates/{gate_id}/open", response_model=GateRequestOut, status_code=status.HTTP_201_CREATED)

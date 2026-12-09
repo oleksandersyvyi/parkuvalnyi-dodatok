@@ -150,11 +150,7 @@ export function ListRow({
       onPress={onPress}
       style={({ pressed }) => [styles.row, !last && styles.rowDivider, pressed && styles.rowPressed]}
     >
-      {icon && (
-        <View style={[styles.rowIcon, tone === 'danger' && styles.rowIconDanger]}>
-          <Ionicons name={icon} size={18} color={tone === 'danger' ? colors.danger : colors.accent} />
-        </View>
-      )}
+      {icon && <Ionicons name={icon} size={20} color={tone === 'danger' ? colors.danger : colors.textMuted} />}
       <View style={styles.rowText}>
         <Text style={[styles.rowTitle, { color }]} numberOfLines={1}>
           {title}
@@ -172,21 +168,48 @@ export function ListRow({
   );
 }
 
-export function Chip({ label, tone }: { label: string; tone: 'accent' | 'success' | 'danger' | 'muted' }) {
-  const palette = chipPalette[tone];
-  return (
-    <View style={[styles.chip, { backgroundColor: palette.background }]}>
-      <Text style={[styles.chipLabel, { color: palette.text }]}>{label}</Text>
-    </View>
-  );
+export type StatusTone = 'accent' | 'success' | 'danger' | 'muted';
+
+export function StatusText({ label, tone }: { label: string; tone: StatusTone }) {
+  return <Text style={[styles.status, { color: statusColors[tone] }]}>{label}</Text>;
 }
 
-const chipPalette = {
-  accent: { background: colors.accentSoft, text: colors.accent },
-  success: { background: colors.successSoft, text: colors.success },
-  danger: { background: colors.dangerSoft, text: colors.danger },
-  muted: { background: colors.surfaceRaised, text: colors.textMuted },
-} as const;
+const statusColors: Record<StatusTone, string> = {
+  accent: colors.accent,
+  success: colors.success,
+  danger: colors.danger,
+  muted: colors.textMuted,
+};
+
+export function TextButton({
+  label,
+  onPress,
+  loading = false,
+  tone = 'default',
+  accessibilityLabel,
+}: {
+  label: string;
+  onPress: () => void;
+  loading?: boolean;
+  tone?: 'default' | 'danger';
+  accessibilityLabel?: string;
+}) {
+  const color = tone === 'danger' ? colors.danger : colors.accent;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: loading, busy: loading }}
+      disabled={loading}
+      hitSlop={10}
+      onPress={onPress}
+      style={({ pressed }) => [styles.textButton, pressed && styles.textButtonPressed]}
+    >
+      <Text style={[styles.textButtonLabel, { color }, loading && styles.hidden]}>{label}</Text>
+      {loading ? <ActivityIndicator color={color} style={styles.textButtonSpinner} /> : null}
+    </Pressable>
+  );
+}
 
 export function Plate({ plate }: { plate: string }) {
   return (
@@ -199,12 +222,9 @@ export function Plate({ plate }: { plate: string }) {
   );
 }
 
-export function EmptyState({ icon, title, text }: { icon: keyof typeof Ionicons.glyphMap; title: string; text?: string }) {
+export function EmptyState({ title, text }: { title: string; text?: string }) {
   return (
     <View style={styles.empty}>
-      <View style={styles.emptyIcon}>
-        <Ionicons name={icon} size={28} color={colors.textMuted} />
-      </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       {text ? <Text style={styles.emptyText}>{text}</Text> : null}
     </View>
@@ -222,7 +242,7 @@ export function ErrorBanner({ message }: { message: string }) {
 
 const styles = StyleSheet.create({
   button: {
-    height: 54,
+    height: 50,
     borderRadius: radius.md,
     borderWidth: 1,
     alignItems: 'center',
@@ -231,7 +251,6 @@ const styles = StyleSheet.create({
   },
   buttonPressed: {
     opacity: 0.85,
-    transform: [{ scale: 0.99 }],
   },
   buttonInactive: {
     opacity: 0.5,
@@ -248,7 +267,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   inputWrap: {
-    height: 54,
+    height: 50,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -282,14 +301,14 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   sectionTitle: {
-    ...type.label,
-    color: colors.textMuted,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
     marginTop: space.xl,
-    marginBottom: space.sm,
-    marginLeft: space.xs,
+    marginBottom: space.xs,
   },
   row: {
-    minHeight: 60,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: space.lg,
@@ -303,17 +322,6 @@ const styles = StyleSheet.create({
   rowPressed: {
     backgroundColor: colors.surfaceRaised,
   },
-  rowIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: colors.accentSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  rowIconDanger: {
-    backgroundColor: colors.dangerSoft,
-  },
   rowText: {
     flex: 1,
     gap: 2,
@@ -326,14 +334,28 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: colors.textMuted,
   },
-  chip: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  status: {
+    fontSize: 13,
+    fontWeight: '600',
   },
-  chipLabel: {
-    fontSize: 12,
-    fontWeight: '700',
+  textButton: {
+    minWidth: 44,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textButtonPressed: {
+    opacity: 0.6,
+  },
+  textButtonLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  textButtonSpinner: {
+    position: 'absolute',
+  },
+  hidden: {
+    opacity: 0,
   },
   plate: {
     flexDirection: 'row',
@@ -366,29 +388,17 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   empty: {
-    alignItems: 'center',
-    paddingVertical: space.xxl,
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  emptyIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: colors.surfaceRaised,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.sm,
+    paddingVertical: space.lg,
+    gap: space.xs,
   },
   emptyTitle: {
-    ...type.heading,
+    ...type.body,
+    fontWeight: '600',
     color: colors.text,
-    textAlign: 'center',
   },
   emptyText: {
     ...type.caption,
     color: colors.textMuted,
-    textAlign: 'center',
     lineHeight: 19,
   },
   banner: {

@@ -64,6 +64,7 @@ export type Gate = {
   latitude: string | null;
   longitude: string | null;
   geofence_radius_m: number | null;
+  requires_location: boolean;
 };
 
 export type GateRequestStatus = 'pending' | 'sent' | 'opened' | 'denied' | 'failed' | 'expired';
@@ -73,15 +74,53 @@ export type DenialReason =
   | 'no_active_subscription'
   | 'gate_unavailable'
   | 'out_of_range'
-  | 'rate_limited';
+  | 'location_required'
+  | 'rate_limited'
+  | 'blacklisted'
+  | 'already_inside';
+
+export type GateOpenInput = {
+  vehicle_id?: string;
+  latitude?: number;
+  longitude?: number;
+  location_accuracy_m?: number;
+  location_captured_at?: string;
+};
 
 export type GateRequest = {
   id: string;
   gate_id: string;
   vehicle_id: string | null;
+  guest_pass_id: string | null;
   source: 'app' | 'camera';
   status: GateRequestStatus;
   denial_reason: DenialReason | null;
   requested_at: string;
   resolved_at: string | null;
+};
+
+export type GuestPassState = 'active' | 'upcoming' | 'expired' | 'cancelled';
+
+export type GuestPass = {
+  id: string;
+  plate_number: string;
+  guest_name: string | null;
+  valid_on: string;
+  cancelled_at: string | null;
+  created_at: string;
+  state: GuestPassState;
+};
+
+export type GuestPassInput = {
+  plate_number: string;
+  guest_name: string | null;
+  valid_on: string;
+};
+
+export type Presence = {
+  id: string;
+  subject: 'vehicle' | 'guest' | 'client';
+  plate_number: string | null;
+  guest_name: string | null;
+  entered_at: string;
 };

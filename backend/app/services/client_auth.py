@@ -163,6 +163,12 @@ async def refresh_client_tokens(
 
 async def revoke_client_session(session: AsyncSession, client_session: ClientSession) -> None:
     client_session.revoked_at = datetime.now(UTC)
+    if client_session.device_id is not None:
+        await session.execute(
+            update(ClientDevice)
+            .where(ClientDevice.id == client_session.device_id, ClientDevice.client_id == client_session.client_id)
+            .values(push_token=None)
+        )
     await session.commit()
 
 
@@ -177,13 +183,24 @@ async def change_client_password(
     if not await verify_password(current_password, client.password_hash):
         raise forbidden("invalid_current_password")
     client.password_hash = await hash_password(new_password)
-    await session.execute(
-        update(ClientSession)
-        .where(
-            ClientSession.client_id == client.id,
-            ClientSession.id != current_session.id,
-            ClientSession.revoked_at.is_(None),
+    revoked_devices = set(
+        await session.scalars(
+            update(ClientSession)
+            .where(
+                ClientSession.client_id == client.id,
+                ClientSession.id != current_session.id,
+                ClientSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=datetime.now(UTC))
+            .returning(ClientSession.device_id)
         )
-        .values(revoked_at=datetime.now(UTC))
     )
+    revoked_devices.discard(None)
+    revoked_devices.discard(current_session.device_id)
+    if revoked_devices:
+        await session.execute(
+            update(ClientDevice)
+            .where(ClientDevice.client_id == client.id, ClientDevice.id.in_(revoked_devices))
+            .values(push_token=None)
+        )
     await session.commit()

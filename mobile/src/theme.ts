@@ -20,10 +20,10 @@ export const colors = {
 } as const;
 
 export const radius = {
-  sm: 10,
-  md: 14,
-  lg: 20,
-  xl: 28,
+  sm: 8,
+  md: 10,
+  lg: 12,
+  xl: 16,
   pill: 999,
 } as const;
 
@@ -37,10 +37,10 @@ export const space = {
 } as const;
 
 export const type = {
-  hero: { fontSize: 34, fontWeight: '700', letterSpacing: -0.6 },
-  title: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
+  hero: { fontSize: 30, fontWeight: '700' },
+  title: { fontSize: 22, fontWeight: '700' },
   heading: { fontSize: 17, fontWeight: '600' },
   body: { fontSize: 16, fontWeight: '400' },
-  label: { fontSize: 13, fontWeight: '600', letterSpacing: 0.6, textTransform: 'uppercase' },
+  label: { fontSize: 14, fontWeight: '500' },
   caption: { fontSize: 13, fontWeight: '400' },
 } as const;

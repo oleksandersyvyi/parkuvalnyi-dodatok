@@ -125,13 +125,13 @@ table_privileges clients_api parking_clients gate_open_requests yes yes no no id
 for column in client_id gate_id device_id vehicle_id idempotency_key status denial_reason client_latitude client_longitude location_accuracy_m location_captured_at resolved_at; do
     column_insert yes clients_api parking_clients gate_open_requests "$column"
 done
-for column in id source requested_at; do
+for column in id source requested_at guest_pass_id admin_id adopted_request_id; do
     column_insert no clients_api parking_clients gate_open_requests "$column"
 done
 for column in status denial_reason resolved_at; do
     column_update yes clients_api parking_clients gate_open_requests "$column"
 done
-for column in client_id gate_id device_id vehicle_id source idempotency_key client_latitude client_longitude location_accuracy_m location_captured_at requested_at; do
+for column in client_id gate_id device_id vehicle_id guest_pass_id admin_id adopted_request_id source idempotency_key client_latitude client_longitude location_accuracy_m location_captured_at requested_at; do
     column_update no clients_api parking_clients gate_open_requests "$column"
 done
 allowed "clients_api can resolve a gate request" clients_api parking_clients \
@@ -167,6 +167,41 @@ done
 for table in gate_devices plate_recognitions; do
     table_privileges clients_api parking_clients "$table" no no no no
 done
+table_privileges clients_api parking_clients plate_recognition_photos no no no no recognition_id
+
+table_privileges clients_api parking_clients guest_passes yes yes no no id "client_id, plate_number, guest_name, valid_on"
+for column in client_id plate_number guest_name valid_on; do
+    column_insert yes clients_api parking_clients guest_passes "$column"
+done
+for column in id cancelled_at created_at; do
+    column_insert no clients_api parking_clients guest_passes "$column"
+done
+column_update yes clients_api parking_clients guest_passes cancelled_at
+for column in client_id plate_number guest_name valid_on created_at; do
+    column_update no clients_api parking_clients guest_passes "$column"
+done
+
+column_select yes clients_api parking_clients plate_blacklist plate_number
+for column in id reason created_by created_at; do
+    column_select no clients_api parking_clients plate_blacklist "$column"
+done
+denied "clients_api cannot add a plate to the blacklist" clients_api parking_clients \
+    "INSERT INTO plate_blacklist (plate_number, reason) VALUES ('TT0911TT', 'x')"
+denied "clients_api cannot remove a plate from the blacklist" clients_api parking_clients "DELETE FROM plate_blacklist WHERE false"
+
+table_privileges clients_api parking_clients parking_presence yes yes no no id "client_id, subject, vehicle_id, plate_number, entry_request_id"
+for column in client_id subject vehicle_id plate_number entry_request_id; do
+    column_insert yes clients_api parking_clients parking_presence "$column"
+done
+for column in id guest_pass_id entered_at exit_request_id exited_at closed_by; do
+    column_insert no clients_api parking_clients parking_presence "$column"
+done
+for column in exit_request_id exited_at closed_by; do
+    column_update yes clients_api parking_clients parking_presence "$column"
+done
+for column in client_id subject vehicle_id guest_pass_id plate_number entry_request_id entered_at; do
+    column_update no clients_api parking_clients parking_presence "$column"
+done
 
 expect yes clients_api parking_clients "select" active_subscriptions "SELECT 1 FROM active_subscriptions LIMIT 1"
 service_tables clients_api parking_clients
@@ -183,6 +218,10 @@ table_privileges admin_api parking_clients subscriptions yes yes yes no
 for table in client_devices client_verification_codes gate_open_requests; do
     table_privileges admin_api parking_clients "$table" yes no no no
 done
+column_update yes admin_api parking_clients client_devices push_token
+for column in client_id device_uid; do
+    column_update no admin_api parking_clients client_devices "$column"
+done
 
 table_privileges admin_api parking_clients gate_devices yes yes yes yes
 allowed "admin_api can register, deactivate and remove a camera" admin_api parking_clients \
@@ -194,6 +233,32 @@ allowed "admin_api can register, deactivate and remove a camera" admin_api parki
      DELETE FROM gate_devices WHERE id = '13131313-0000-4000-8000-000000000902'"
 table_privileges admin_api parking_clients plate_recognitions yes no no no
 expect no admin_api parking_clients "truncate" plate_recognitions "TRUNCATE plate_recognitions"
+
+for column in gate_id source admin_id status resolved_at; do
+    column_insert yes admin_api parking_clients gate_open_requests "$column"
+done
+for column in id client_id device_id vehicle_id guest_pass_id adopted_request_id idempotency_key denial_reason client_latitude client_longitude location_accuracy_m location_captured_at requested_at; do
+    column_insert no admin_api parking_clients gate_open_requests "$column"
+done
+for column in status resolved_at; do
+    column_update yes admin_api parking_clients gate_open_requests "$column"
+done
+for column in client_id gate_id source admin_id adopted_request_id denial_reason requested_at; do
+    column_update no admin_api parking_clients gate_open_requests "$column"
+done
+
+table_privileges admin_api parking_clients guest_passes yes no no no
+table_privileges admin_api parking_clients plate_recognition_photos yes no no no recognition_id
+table_privileges admin_api parking_clients plate_blacklist yes yes yes yes reason
+column_update no admin_api parking_clients plate_blacklist plate_number
+column_update no admin_api parking_clients plate_blacklist created_by
+table_privileges admin_api parking_clients parking_presence yes no no no
+for column in exited_at closed_by; do
+    column_update yes admin_api parking_clients parking_presence "$column"
+done
+for column in client_id subject vehicle_id guest_pass_id plate_number entry_request_id entered_at exit_request_id; do
+    column_update no admin_api parking_clients parking_presence "$column"
+done
 
 table_privileges admin_api parking_clients client_sessions yes no no no
 column_update yes admin_api parking_clients client_sessions revoked_at
@@ -279,29 +344,76 @@ expect yes devices_api parking_clients "select" gate_open_requests "SELECT id FR
 expect yes devices_api parking_clients "insert into" gate_open_requests "INSERT INTO gate_open_requests (status, resolved_at) SELECT NULL, NULL WHERE false"
 expect no devices_api parking_clients "update" gate_open_requests "UPDATE gate_open_requests SET id = DEFAULT WHERE false"
 expect no devices_api parking_clients "delete from" gate_open_requests "DELETE FROM gate_open_requests WHERE false"
-column_select yes devices_api parking_clients gate_open_requests id
-for column in status requested_at resolved_at client_id gate_id device_id vehicle_id source idempotency_key denial_reason client_latitude client_longitude location_accuracy_m location_captured_at; do
+for column in id client_id gate_id vehicle_id guest_pass_id source status resolved_at adopted_request_id; do
+    column_select yes devices_api parking_clients gate_open_requests "$column"
+done
+for column in requested_at device_id admin_id idempotency_key denial_reason client_latitude client_longitude location_accuracy_m location_captured_at; do
     column_select no devices_api parking_clients gate_open_requests "$column"
 done
 denied "devices_api cannot select every gate request column" devices_api parking_clients "SELECT * FROM gate_open_requests LIMIT 1"
-for column in client_id gate_id vehicle_id source status denial_reason resolved_at; do
+for column in client_id gate_id vehicle_id guest_pass_id source status denial_reason resolved_at adopted_request_id; do
     column_insert yes devices_api parking_clients gate_open_requests "$column"
 done
-for column in id device_id idempotency_key client_latitude client_longitude location_accuracy_m location_captured_at requested_at; do
+for column in id device_id admin_id idempotency_key client_latitude client_longitude location_accuracy_m location_captured_at requested_at; do
     column_insert no devices_api parking_clients gate_open_requests "$column"
 done
 for column in status resolved_at; do
     column_update yes devices_api parking_clients gate_open_requests "$column"
 done
-for column in client_id gate_id device_id vehicle_id source idempotency_key denial_reason client_latitude client_longitude location_accuracy_m location_captured_at requested_at; do
+for column in client_id gate_id device_id vehicle_id guest_pass_id admin_id adopted_request_id source idempotency_key denial_reason client_latitude client_longitude location_accuracy_m location_captured_at requested_at; do
     column_update no devices_api parking_clients gate_open_requests "$column"
 done
 denied "devices_api cannot change the denial reason of a gate request" devices_api parking_clients \
     "UPDATE gate_open_requests SET denial_reason = 'rate_limited' WHERE id = '00000000-0000-4000-8000-000000000000'"
 
-for table in client_sessions client_devices client_verification_codes tariffs parking_spots; do
+for table in client_sessions client_verification_codes tariffs parking_spots; do
     table_privileges devices_api parking_clients "$table" no no no no
 done
+
+for column in client_id push_token; do
+    column_select yes devices_api parking_clients client_devices "$column"
+done
+for column in id device_uid platform model os_version app_version last_seen_at created_at updated_at; do
+    column_select no devices_api parking_clients client_devices "$column"
+done
+table_privileges devices_api parking_clients client_devices yes no no no push_token "client_id, push_token"
+denied "devices_api cannot select every client device column" devices_api parking_clients "SELECT * FROM client_devices LIMIT 1"
+
+for column in id client_id plate_number guest_name valid_on cancelled_at created_at; do
+    column_select yes devices_api parking_clients guest_passes "$column"
+done
+table_privileges devices_api parking_clients guest_passes yes no no no cancelled_at "client_id, plate_number"
+column_update no devices_api parking_clients guest_passes cancelled_at
+
+column_select yes devices_api parking_clients plate_blacklist plate_number
+for column in id reason created_by created_at; do
+    column_select no devices_api parking_clients plate_blacklist "$column"
+done
+table_privileges devices_api parking_clients plate_blacklist yes no no no plate_number "plate_number"
+
+table_privileges devices_api parking_clients parking_presence yes yes no no id \
+    "client_id, subject, vehicle_id, guest_pass_id, plate_number, entry_request_id"
+for column in client_id subject vehicle_id guest_pass_id plate_number entry_request_id; do
+    column_insert yes devices_api parking_clients parking_presence "$column"
+done
+for column in id entered_at exit_request_id exited_at closed_by; do
+    column_insert no devices_api parking_clients parking_presence "$column"
+done
+for column in subject vehicle_id guest_pass_id plate_number exit_request_id exited_at closed_by; do
+    column_update yes devices_api parking_clients parking_presence "$column"
+done
+for column in client_id entry_request_id entered_at; do
+    column_update no devices_api parking_clients parking_presence "$column"
+done
+
+for column in recognition_id image; do
+    column_insert yes devices_api parking_clients plate_recognition_photos "$column"
+done
+for column in content_type created_at; do
+    column_insert no devices_api parking_clients plate_recognition_photos "$column"
+done
+expect no devices_api parking_clients "select" plate_recognition_photos "SELECT 1 FROM plate_recognition_photos LIMIT 1"
+expect no devices_api parking_clients "delete from" plate_recognition_photos "DELETE FROM plate_recognition_photos WHERE false"
 
 service_tables devices_api parking_clients
 expect no devices_api parking_clients "create tables in" public "CREATE TABLE permission_probe (id int)"
@@ -394,6 +506,63 @@ denied "devices_api cannot rewrite a recognition" devices_api parking_clients \
 denied "devices_api cannot delete a recognition" devices_api parking_clients \
     "DELETE FROM plate_recognitions WHERE id = '14141414-0000-4000-8000-000000000901'" \
     "$camera_fixtures"
+
+guest_fixtures="$camera_fixtures;
+INSERT INTO guest_passes (id, client_id, plate_number, valid_on)
+VALUES ('15151515-0000-4000-8000-000000000901', 'aaaaaaaa-0000-4000-8000-000000000901', 'GG0901GG', current_date)"
+
+guest_flow="DO \$flow\$
+DECLARE
+    v_request uuid;
+    v_recognition uuid;
+BEGIN
+    INSERT INTO gate_open_requests (client_id, gate_id, guest_pass_id, source)
+    VALUES ('aaaaaaaa-0000-4000-8000-000000000901', 'dddddddd-0000-4000-8000-000000000901', '15151515-0000-4000-8000-000000000901', 'camera')
+    RETURNING id INTO v_request;
+    UPDATE gate_open_requests SET status = 'opened', resolved_at = clock_timestamp() WHERE id = v_request;
+    INSERT INTO parking_presence (client_id, subject, guest_pass_id, plate_number, entry_request_id)
+    VALUES ('aaaaaaaa-0000-4000-8000-000000000901', 'guest', '15151515-0000-4000-8000-000000000901', 'GG0901GG', v_request);
+    INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, client_id, guest_pass_id, gate_request_id, decision, captured_at)
+    VALUES ('13131313-0000-4000-8000-000000000901', 'dddddddd-0000-4000-8000-000000000901', 'GG 0901 GG', 'GG0901GG', 0.97,
+            'aaaaaaaa-0000-4000-8000-000000000901', '15151515-0000-4000-8000-000000000901', v_request, 'opened', now())
+    RETURNING id INTO v_recognition;
+    INSERT INTO plate_recognition_photos (recognition_id, image) VALUES (v_recognition, decode(repeat('ff', 200), 'hex'));
+    UPDATE parking_presence SET exited_at = clock_timestamp(), closed_by = 'exit', exit_request_id = v_request
+    WHERE guest_pass_id = '15151515-0000-4000-8000-000000000901' AND exited_at IS NULL;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'guest presence was not closed';
+    END IF;
+END
+\$flow\$"
+
+allowed "devices_api can find a guest pass for a recognized plate" devices_api parking_clients     "SELECT id, client_id, guest_name FROM guest_passes WHERE plate_number = 'GG0901GG' AND valid_on = current_date AND cancelled_at IS NULL"     "$guest_fixtures"
+allowed "devices_api can let a guest in and out with a photo" devices_api parking_clients     "$guest_flow"     "$guest_fixtures"
+allowed "devices_api can check the blacklist" devices_api parking_clients     "SELECT plate_number FROM plate_blacklist WHERE plate_number IN ('TT0901TT', 'GG0901GG')"     "$guest_fixtures"
+allowed "devices_api can list recent openings of its gate" devices_api parking_clients     "SELECT r.id, r.source, r.resolved_at, c.first_name, c.last_name, v.plate_number, g.plate_number, g.guest_name
+     FROM gate_open_requests r
+     LEFT JOIN clients c ON c.id = r.client_id
+     LEFT JOIN vehicles v ON v.id = r.vehicle_id
+     LEFT JOIN guest_passes g ON g.id = r.guest_pass_id
+     WHERE r.gate_id = 'dddddddd-0000-4000-8000-000000000901' AND r.status = 'opened' AND r.resolved_at > clock_timestamp() - interval '15 seconds'"     "$guest_fixtures"
+allowed "devices_api can read push tokens of a driver" devices_api parking_clients     "SELECT push_token FROM client_devices WHERE client_id = 'aaaaaaaa-0000-4000-8000-000000000901' AND push_token IS NOT NULL"     "$guest_fixtures"
+allowed "devices_api can open its gate as an operator" devices_api parking_clients     "INSERT INTO gate_open_requests (gate_id, source) VALUES ('dddddddd-0000-4000-8000-000000000901', 'operator') RETURNING id"     "$guest_fixtures"
+denied "devices_api cannot open a gate on behalf of an admin" devices_api parking_clients     "INSERT INTO gate_open_requests (gate_id, source, admin_id)
+     VALUES ('dddddddd-0000-4000-8000-000000000901', 'admin', '00000000-0000-4000-8000-000000000000')"     "$guest_fixtures"
+denied "devices_api cannot read stored photos" devices_api parking_clients     "SELECT image FROM plate_recognition_photos LIMIT 1"     "$guest_fixtures"
+allowed "admin_api can open a gate manually" admin_api parking_clients     "WITH request AS (
+         INSERT INTO gate_open_requests (gate_id, source, admin_id)
+         VALUES ('dddddddd-0000-4000-8000-000000000901', 'admin', '00000000-0000-4000-8000-000000000000')
+         RETURNING id
+     )
+     UPDATE gate_open_requests SET status = 'opened', resolved_at = clock_timestamp() WHERE id IN (SELECT id FROM request)"     "$guest_fixtures"
+allowed "clients_api can create and cancel a guest pass" clients_api parking_clients     "WITH created AS (
+         INSERT INTO guest_passes (client_id, plate_number, guest_name, valid_on)
+         VALUES ('aaaaaaaa-0000-4000-8000-000000000901', 'GG0902GG', 'Guest', current_date + 1)
+         RETURNING id
+     )
+     UPDATE guest_passes SET cancelled_at = now() WHERE id IN (SELECT id FROM created)"     "$guest_fixtures"
+denied "clients_api cannot backdate a guest pass" clients_api parking_clients     "INSERT INTO guest_passes (client_id, plate_number, valid_on, created_at)
+     VALUES ('aaaaaaaa-0000-4000-8000-000000000901', 'GG0903GG', current_date, now() - interval '1 day')"     "$guest_fixtures"
 
 echo "summary: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]
