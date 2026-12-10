@@ -1,5 +1,4 @@
 import uuid
-from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
 
@@ -8,7 +7,7 @@ from tests.conftest import Factory, bearer, login_client
 
 async def _ready_client(api: AsyncClient, factory: Factory):
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client, await factory.vehicle(client))
     tokens = await login_client(api, client)
     return client, tokens
 
@@ -26,10 +25,12 @@ async def test_gate_list_hides_disabled(api: AsyncClient, factory: Factory) -> N
     assert str(disabled.id) not in ids
 
 
-async def test_open_gate_with_active_subscription(api: AsyncClient, factory: Factory) -> None:
-    client, tokens = await _ready_client(api, factory)
-    gate = await factory.gate()
+async def test_open_gate_for_car_on_parking_spot(api: AsyncClient, factory: Factory) -> None:
+    client = await factory.client()
     vehicle = await factory.vehicle(client)
+    await factory.parking(client, vehicle)
+    tokens = await login_client(api, client)
+    gate = await factory.gate()
 
     response = await api.post(
         f"/api/v1/gates/{gate.id}/open",
@@ -48,16 +49,19 @@ async def test_open_gate_with_active_subscription(api: AsyncClient, factory: Fac
     assert detail.json()["status"] == "opened"
 
 
-async def test_open_gate_without_body(api: AsyncClient, factory: Factory) -> None:
-    _, tokens = await _ready_client(api, factory)
+async def test_open_gate_without_body_uses_car_on_spot(api: AsyncClient, factory: Factory) -> None:
+    client, tokens = await _ready_client(api, factory)
+    spot_vehicle_id = (await api.get("/api/v1/me", headers=bearer(tokens))).json()["parking_spots"][0]["vehicle_id"]
     gate = await factory.gate()
     response = await api.post(f"/api/v1/gates/{gate.id}/open", headers=bearer(tokens))
     assert response.status_code == 201, response.text
     assert response.json()["status"] == "opened"
+    assert response.json()["vehicle_id"] == spot_vehicle_id
 
 
-async def test_open_gate_denied_without_subscription(api: AsyncClient, factory: Factory) -> None:
+async def test_open_gate_denied_without_apartment(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
+    await factory.vehicle(client)
     gate = await factory.gate()
     tokens = await login_client(api, client)
 
@@ -65,27 +69,78 @@ async def test_open_gate_denied_without_subscription(api: AsyncClient, factory: 
     assert response.status_code == 201
     body = response.json()
     assert body["status"] == "denied"
-    assert body["denial_reason"] == "no_active_subscription"
+    assert body["denial_reason"] == "no_parking_spot"
 
 
-async def test_expired_suspended_and_future_subscriptions_do_not_grant_access(api: AsyncClient, factory: Factory) -> None:
+async def test_open_gate_denied_when_spot_has_no_car(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
-    now = datetime.now(UTC)
-    await factory.subscription(client, starts_at=now - timedelta(days=40), ends_at=now - timedelta(days=10))
-    await factory.subscription(client, status="suspended")
-    await factory.subscription(client, starts_at=now + timedelta(days=1), ends_at=now + timedelta(days=31))
+    apartment = await factory.apartment()
+    await factory.spot(apartment=apartment)
+    await factory.link(client, apartment)
     gate = await factory.gate()
     tokens = await login_client(api, client)
 
+    me = (await api.get("/api/v1/me", headers=bearer(tokens))).json()
+    assert me["apartment_number"] == apartment.number
+    assert len(me["parking_spots"]) == 2
+    assert all(spot["vehicle_id"] is None for spot in me["parking_spots"])
+
     response = await api.post(f"/api/v1/gates/{gate.id}/open", headers=bearer(tokens))
-    assert response.json()["denial_reason"] == "no_active_subscription"
+    assert response.json()["denial_reason"] == "no_parking_spot"
 
-    me = await api.get("/api/v1/me", headers=bearer(tokens))
-    assert me.json()["has_active_subscription"] is False
 
-    subscriptions = await api.get("/api/v1/subscriptions", headers=bearer(tokens))
-    states = sorted(item["state"] for item in subscriptions.json())
-    assert states == ["expired", "suspended", "upcoming"]
+async def test_both_cars_on_spots_get_in_but_third_does_not(api: AsyncClient, factory: Factory) -> None:
+    client, tokens = await _ready_client(api, factory)
+    second = await factory.vehicle(client)
+    third = await factory.vehicle(client)
+    me = (await api.get("/api/v1/me", headers=bearer(tokens))).json()
+    assert str(second.id) in {spot["vehicle_id"] for spot in me["parking_spots"]}
+
+    allowed = await api.post(
+        f"/api/v1/gates/{(await factory.gate()).id}/open", headers=bearer(tokens), json={"vehicle_id": str(second.id)}
+    )
+    assert allowed.json()["status"] == "opened", allowed.text
+
+    denied = await api.post(
+        f"/api/v1/gates/{(await factory.gate()).id}/open", headers=bearer(tokens), json={"vehicle_id": str(third.id)}
+    )
+    assert denied.status_code == 201
+    assert denied.json()["denial_reason"] == "no_parking_spot"
+
+
+async def test_app_picks_the_spot_car_that_is_still_outside(api: AsyncClient, factory: Factory) -> None:
+    client, tokens = await _ready_client(api, factory)
+    await factory.vehicle(client)
+    spots = (await api.get("/api/v1/me", headers=bearer(tokens))).json()["parking_spots"]
+    first, second = (spot["vehicle_id"] for spot in spots)
+
+    opened = []
+    for _ in range(3):
+        gate = await factory.gate(direction="entry")
+        opened.append((await api.post(f"/api/v1/gates/{gate.id}/open", headers=bearer(tokens))).json())
+    assert [(item["status"], item["vehicle_id"]) for item in opened[:2]] == [("opened", first), ("opened", second)]
+    assert (opened[2]["denial_reason"], opened[2]["vehicle_id"]) == ("already_inside", first)
+
+
+async def test_neighbour_in_same_apartment_opens_for_car_on_spot(api: AsyncClient, factory: Factory) -> None:
+    owner = await factory.client()
+    spot = await factory.parking(owner, await factory.vehicle(owner))
+    neighbour = await factory.client()
+    await factory.link(neighbour, await factory.apartment_of(owner))
+    tokens = await login_client(api, neighbour)
+    gate = await factory.gate()
+
+    response = await api.post(f"/api/v1/gates/{gate.id}/open", headers=bearer(tokens))
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "opened"
+    assert response.json()["vehicle_id"] is None
+    assert spot.vehicle_id is not None
+
+    borrowed = await api.post(
+        f"/api/v1/gates/{gate.id}/open", headers=bearer(tokens), json={"vehicle_id": str(spot.vehicle_id)}
+    )
+    assert borrowed.status_code == 404
+    assert borrowed.json()["detail"] == "vehicle_not_found"
 
 
 async def test_open_gate_in_maintenance_is_denied(api: AsyncClient, factory: Factory) -> None:

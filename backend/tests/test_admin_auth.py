@@ -1,3 +1,5 @@
+import uuid
+
 from httpx import AsyncClient
 
 from tests.admin_utils import ADMIN_API, admin_headers, assert_no_secrets, audit_entries, login_admin
@@ -15,7 +17,9 @@ async def test_login_and_me(api: AsyncClient, factory: Factory, db: DbHandles) -
     assert body["id"] == str(admin.id)
     assert body["role"] == "superadmin"
     assert "admins.write" in body["permissions"]
-    assert len(body["permissions"]) == 21
+    assert len(body["permissions"]) == 19
+    assert "apartments.write" in body["permissions"]
+    assert not any(code.startswith(("subscriptions.", "tariffs.")) for code in body["permissions"])
 
     entries = await audit_entries(db, action="auth.login", entity_id=str(admin.id))
     assert len(entries) == 1
@@ -110,6 +114,7 @@ async def test_operator_permissions(api: AsyncClient, factory: Factory) -> None:
     assert (await api.get(f"{ADMIN_API}/clients", headers=headers)).status_code == 200
     assert (await api.get(f"{ADMIN_API}/gates", headers=headers)).status_code == 200
     assert (await api.get(f"{ADMIN_API}/gate-requests", headers=headers)).status_code == 200
+    assert (await api.get(f"{ADMIN_API}/apartments", headers=headers)).status_code == 200
 
     denied = [
         await api.post(
@@ -118,10 +123,11 @@ async def test_operator_permissions(api: AsyncClient, factory: Factory) -> None:
             json={"phone": "+380990001122", "first_name": "А", "last_name": "Б"},
         ),
         await api.post(
-            f"{ADMIN_API}/tariffs",
+            f"{ADMIN_API}/apartments/{uuid.uuid4()}/parking-spots",
             headers=headers,
-            json={"code": "op_tariff", "name": "X", "duration_days": 30, "price_cents": 1},
+            json={"spot_id": str(uuid.uuid4())},
         ),
+        await api.delete(f"{ADMIN_API}/apartments/{uuid.uuid4()}/parking-spots/{uuid.uuid4()}", headers=headers),
         await api.get(f"{ADMIN_API}/admins", headers=headers),
         await api.get(f"{ADMIN_API}/audit", headers=headers),
     ]

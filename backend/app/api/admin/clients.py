@@ -5,6 +5,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 from sqlalchemy import or_, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.admin.common import (
     apply_changes,
@@ -13,22 +15,23 @@ from app.api.admin.common import (
     get_or_404,
     like_pattern,
     paginate,
-    subscription_out,
 )
 from app.api.admin.deps import AuditorDep, CurrentAdmin, Limit, Offset, require_permission
 from app.api.deps import AdminClientsDb
-from app.models.clients import Client, ClientDevice, ClientSession, Subscription, Vehicle
+from app.models.clients import Apartment, Client, ClientDevice, ClientSession, Vehicle
 from app.schemas.admin import (
     AdminClientCreate,
     AdminClientDetail,
     AdminClientOut,
     AdminClientUpdate,
+    AdminParkingSpotRef,
     AdminVehicleCreate,
     AdminVehicleOut,
     ClientStatus,
     Page,
 )
 from app.security import hash_password
+from app.services.parking import client_parking
 
 router = APIRouter(tags=["admin-clients"])
 
@@ -41,6 +44,38 @@ CLIENT_CONFLICTS = {
 ClientsReader = Annotated[CurrentAdmin, require_permission("clients.read")]
 ClientsWriter = Annotated[CurrentAdmin, require_permission("clients.write")]
 VehiclesWriter = Annotated[CurrentAdmin, require_permission("vehicles.write")]
+
+
+async def apartment_id_for(db: AsyncSession, number: int) -> uuid.UUID:
+    while True:
+        created = await db.scalar(
+            insert(Apartment)
+            .values(number=number)
+            .on_conflict_do_nothing(index_elements=["number"])
+            .returning(Apartment.id)
+        )
+        if created is not None:
+            return created
+        existing = await db.scalar(
+            select(Apartment.id).where(Apartment.number == number).with_for_update(read=True, key_share=True)
+        )
+        if existing is not None:
+            return existing
+
+
+async def clients_out(db: AsyncSession, clients: list[Client]) -> list[AdminClientOut]:
+    ids = {client.apartment_id for client in clients if client.apartment_id is not None}
+    numbers: dict[uuid.UUID, int] = {}
+    if ids:
+        numbers = dict((await db.execute(select(Apartment.id, Apartment.number).where(Apartment.id.in_(ids)))).all())
+    return [
+        AdminClientOut.model_validate(client).model_copy(update={"apartment_number": numbers.get(client.apartment_id)})
+        for client in clients
+    ]
+
+
+async def client_out(db: AsyncSession, client: Client) -> AdminClientOut:
+    return (await clients_out(db, [client]))[0]
 
 
 @router.get("/clients", response_model=Page[AdminClientOut])
@@ -67,21 +102,21 @@ async def list_clients(
     if status_filter:
         statement = statement.where(Client.status == status_filter)
     items, total = await paginate(db, statement.order_by(Client.created_at.desc(), Client.id), limit, offset)
-    return Page[AdminClientOut](items=[AdminClientOut.model_validate(item) for item in items], total=total)
+    return Page[AdminClientOut](items=await clients_out(db, items), total=total)
 
 
 @router.get("/clients/{client_id}", response_model=AdminClientDetail)
 async def get_client(client_id: uuid.UUID, current: ClientsReader, db: AdminClientsDb) -> AdminClientDetail:
     client = await get_or_404(db, Client, client_id, "client_not_found")
     vehicles = await db.scalars(select(Vehicle).where(Vehicle.client_id == client_id).order_by(Vehicle.created_at))
-    subscriptions = await db.scalars(
-        select(Subscription).where(Subscription.client_id == client_id).order_by(Subscription.ends_at.desc())
-    )
-    now = datetime.now(UTC)
+    parking = await client_parking(db, client_id)
     return AdminClientDetail(
-        **AdminClientOut.model_validate(client).model_dump(),
+        **(await client_out(db, client)).model_dump(),
         vehicles=[AdminVehicleOut.model_validate(vehicle) for vehicle in vehicles],
-        subscriptions=[subscription_out(subscription, now) for subscription in subscriptions],
+        parking_spots=[
+            AdminParkingSpotRef(id=spot.id, code=spot.code, vehicle_id=spot.vehicle_id, plate_number=spot.plate_number)
+            for spot in parking.spots
+        ],
     )
 
 
@@ -100,6 +135,8 @@ async def create_client(
         password_hash=await hash_password(payload.password) if payload.password else None,
         status="active" if payload.password else "pending",
     )
+    if payload.apartment_number is not None:
+        client.apartment_id = await apartment_id_for(db, payload.apartment_number)
     db.add(client)
     await commit_or_conflict(db, CLIENT_CONFLICTS)
     await audit(
@@ -109,7 +146,7 @@ async def create_client(
         client.id,
         payload.model_dump(exclude={"password"}) | {"status": client.status},
     )
-    return AdminClientOut.model_validate(client)
+    return await client_out(db, client)
 
 
 @router.patch("/clients/{client_id}", response_model=AdminClientOut)
@@ -123,7 +160,14 @@ async def update_client(
     client = await get_or_404(db, Client, client_id, "client_not_found")
     data = payload.model_dump(exclude_unset=True)
     password = data.pop("password", None)
+    moving = "apartment_number" in data
+    apartment_number = data.pop("apartment_number", None)
     changes = apply_changes(client, changes_from(data, nullable={"email"}))
+    if moving:
+        apartment_id = await apartment_id_for(db, apartment_number) if apartment_number is not None else None
+        if client.apartment_id != apartment_id:
+            client.apartment_id = apartment_id
+            changes["apartment_number"] = apartment_number
     if password:
         client.password_hash = await hash_password(password)
         client.failed_login_attempts = 0
@@ -150,7 +194,7 @@ async def update_client(
             client.id,
             changes | ({"credentials_reset": True} if password else {}),
         )
-    return AdminClientOut.model_validate(client)
+    return await client_out(db, client)
 
 
 @router.delete("/clients/{client_id}", status_code=status.HTTP_204_NO_CONTENT)

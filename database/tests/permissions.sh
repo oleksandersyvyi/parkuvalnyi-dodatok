@@ -160,8 +160,13 @@ denied "clients_api cannot backdate a gate request" clients_api parking_clients 
      VALUES ('aaaaaaaa-0000-4000-8000-000000000911', 'dddddddd-0000-4000-8000-000000000911', now() - interval '1 hour')" \
     "$app_fixtures"
 
-for table in subscriptions tariffs parking_spots gates; do
+for table in apartments gates; do
     table_privileges clients_api parking_clients "$table" yes no no no
+done
+table_privileges clients_api parking_clients parking_spots yes no yes no vehicle_id
+column_update yes clients_api parking_clients parking_spots vehicle_id
+for column in id code zone spot_type is_active apartment_id created_at updated_at; do
+    column_update no clients_api parking_clients parking_spots "$column"
 done
 
 for table in gate_devices plate_recognitions; do
@@ -203,17 +208,16 @@ for column in client_id subject vehicle_id guest_pass_id plate_number entry_requ
     column_update no clients_api parking_clients parking_presence "$column"
 done
 
-expect yes clients_api parking_clients "select" active_subscriptions "SELECT 1 FROM active_subscriptions LIMIT 1"
 service_tables clients_api parking_clients
 expect no clients_api parking_clients "create tables in" public "CREATE TABLE permission_probe (id int)"
 denied "clients_api cannot connect to parking_admins" clients_api parking_admins "SELECT 1"
 denied "clients_api cannot connect to postgres" clients_api postgres "SELECT 1"
 
-for table in clients vehicles parking_spots tariffs gates; do
+for table in clients vehicles parking_spots gates; do
     table_privileges admin_api parking_clients "$table" yes yes yes yes
 done
 
-table_privileges admin_api parking_clients subscriptions yes yes yes no
+table_privileges admin_api parking_clients apartments yes yes yes yes
 
 for table in client_devices client_verification_codes gate_open_requests; do
     table_privileges admin_api parking_clients "$table" yes no no no
@@ -268,8 +272,14 @@ done
 allowed "admin_api can revoke client sessions" admin_api parking_clients \
     "UPDATE client_sessions SET revoked_at = now() WHERE client_id = '00000000-0000-4000-8000-000000000000' AND revoked_at IS NULL"
 
-expect yes admin_api parking_clients "select" active_subscriptions "SELECT 1 FROM active_subscriptions LIMIT 1"
 service_tables admin_api parking_clients
+expect yes admin_api parking_clients "execute" fill_parking_spot_vehicle "SELECT fill_parking_spot_vehicle('00000000-0000-4000-8000-000000000000')"
+for role in clients_api devices_api; do
+    expect no "$role" parking_clients "execute" fill_parking_spot_vehicle "SELECT fill_parking_spot_vehicle('00000000-0000-4000-8000-000000000000')"
+done
+for role in clients_api admin_api devices_api; do
+    expect no "$role" parking_clients "execute" allocate_parking_spots "SELECT allocate_parking_spots('00000000-0000-4000-8000-000000000000')"
+done
 expect no admin_api parking_clients "create tables in" public "CREATE TABLE permission_probe (id int)"
 
 table_privileges admin_api parking_admins roles yes no no no code "code, name"
@@ -294,13 +304,13 @@ denied "devices_api cannot connect to parking_admins" devices_api parking_admins
 denied "devices_api cannot connect to postgres" devices_api postgres "SELECT 1"
 
 table_privileges devices_api parking_clients clients yes no no no id "id, status"
-for column in id status first_name last_name; do
+for column in id status first_name last_name apartment_id; do
     column_select yes devices_api parking_clients clients "$column"
 done
 for column in phone email password_hash phone_verified_at failed_login_attempts locked_until last_login_at created_at updated_at; do
     column_select no devices_api parking_clients clients "$column"
 done
-for column in status first_name last_name; do
+for column in status first_name last_name apartment_id; do
     column_update no devices_api parking_clients clients "$column"
 done
 denied "devices_api cannot select every client column" devices_api parking_clients "SELECT * FROM clients LIMIT 1"
@@ -316,17 +326,16 @@ for column in brand model color created_at updated_at; do
 done
 denied "devices_api cannot select every vehicle column" devices_api parking_clients "SELECT * FROM vehicles LIMIT 1"
 
-table_privileges devices_api parking_clients subscriptions yes no no no status "client_id, status"
-for column in client_id status starts_at ends_at; do
-    column_select yes devices_api parking_clients subscriptions "$column"
+table_privileges devices_api parking_clients parking_spots yes no no no vehicle_id "id, apartment_id, vehicle_id"
+for column in id apartment_id vehicle_id; do
+    column_select yes devices_api parking_clients parking_spots "$column"
 done
-for column in id tariff_id parking_spot_id price_cents currency created_at updated_at; do
-    column_select no devices_api parking_clients subscriptions "$column"
+for column in code zone spot_type is_active created_at updated_at; do
+    column_select no devices_api parking_clients parking_spots "$column"
 done
-denied "devices_api cannot select every subscription column" devices_api parking_clients "SELECT * FROM subscriptions LIMIT 1"
+denied "devices_api cannot select every parking spot column" devices_api parking_clients "SELECT * FROM parking_spots LIMIT 1"
 
 table_privileges devices_api parking_clients gates yes no no no
-expect no devices_api parking_clients "select" active_subscriptions "SELECT 1 FROM active_subscriptions LIMIT 1"
 
 table_privileges devices_api parking_clients gate_devices yes no no no
 column_update yes devices_api parking_clients gate_devices last_seen_at
@@ -366,7 +375,7 @@ done
 denied "devices_api cannot change the denial reason of a gate request" devices_api parking_clients \
     "UPDATE gate_open_requests SET denial_reason = 'rate_limited' WHERE id = '00000000-0000-4000-8000-000000000000'"
 
-for table in client_sessions client_verification_codes tariffs parking_spots; do
+for table in client_sessions client_verification_codes apartments; do
     table_privileges devices_api parking_clients "$table" no no no no
 done
 
@@ -420,12 +429,12 @@ expect no devices_api parking_clients "create tables in" public "CREATE TABLE pe
 denied "devices_api cannot switch to admin_api" devices_api parking_clients "SET ROLE admin_api"
 denied "devices_api cannot switch to clients_api" devices_api parking_clients "SET ROLE clients_api"
 
-camera_fixtures="INSERT INTO clients (id, phone, password_hash, first_name, last_name, status)
-VALUES ('aaaaaaaa-0000-4000-8000-000000000901', '+380990000901', 'hash', 'Camera', 'Driver', 'active');
+camera_fixtures="INSERT INTO apartments (id, number) VALUES ('cccccccc-0000-4000-8000-000000000901', 9901);
+INSERT INTO parking_spots (id, code, apartment_id) VALUES ('bbbbbbbb-0000-4000-8000-000000000901', 'TEST-901', 'cccccccc-0000-4000-8000-000000000901');
+INSERT INTO clients (id, phone, password_hash, first_name, last_name, status, apartment_id)
+VALUES ('aaaaaaaa-0000-4000-8000-000000000901', '+380990000901', 'hash', 'Camera', 'Driver', 'active', 'cccccccc-0000-4000-8000-000000000901');
 INSERT INTO vehicles (id, client_id, plate_number)
 VALUES ('eeeeeeee-0000-4000-8000-000000000901', 'aaaaaaaa-0000-4000-8000-000000000901', 'TT0901TT');
-INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents)
-VALUES ('aaaaaaaa-0000-4000-8000-000000000901', now() - interval '1 day', now() + interval '1 day', 100);
 INSERT INTO gates (id, code, name)
 VALUES ('dddddddd-0000-4000-8000-000000000901', 'TEST_PERMISSIONS_CAMERA', 'Permissions gate');
 INSERT INTO gate_devices (id, gate_id, name, api_key_hash)
@@ -461,7 +470,7 @@ allowed "devices_api can authenticate a camera by its key hash" devices_api park
 allowed "devices_api can identify the driver of a recognized plate" devices_api parking_clients \
     "SELECT c.id, c.status, c.first_name, c.last_name FROM vehicles v JOIN clients c ON c.id = v.client_id
      WHERE v.plate_number = 'TT0901TT'
-       AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.client_id = c.id AND s.status = 'active' AND s.starts_at <= now() AND s.ends_at > now())" \
+       AND EXISTS (SELECT 1 FROM parking_spots s WHERE s.vehicle_id = v.id AND s.apartment_id = c.apartment_id)" \
     "$camera_fixtures"
 allowed "devices_api can check a recent opening of the same plate" devices_api parking_clients \
     "SELECT EXISTS (SELECT 1 FROM plate_recognitions WHERE gate_id = 'dddddddd-0000-4000-8000-000000000901' AND plate_number = 'TT0901TT'
@@ -473,16 +482,16 @@ denied "devices_api cannot read the phone of a recognized driver" devices_api pa
 allowed "devices_api can open the gate for a recognized plate" devices_api parking_clients \
     "$open_gate_flow" \
     "$camera_fixtures"
-allowed "devices_api can deny a recognized plate without subscription" devices_api parking_clients \
+allowed "devices_api can deny a recognized plate without a parking spot" devices_api parking_clients \
     "WITH request AS (
          INSERT INTO gate_open_requests (client_id, gate_id, vehicle_id, source, status, denial_reason, resolved_at)
          VALUES ('aaaaaaaa-0000-4000-8000-000000000901', 'dddddddd-0000-4000-8000-000000000901', 'eeeeeeee-0000-4000-8000-000000000901',
-                 'camera', 'denied', 'no_active_subscription', clock_timestamp())
+                 'camera', 'denied', 'no_parking_spot', clock_timestamp())
          RETURNING id
      )
      INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, vehicle_id, client_id, gate_request_id, decision, reason, captured_at)
      SELECT '13131313-0000-4000-8000-000000000901', 'dddddddd-0000-4000-8000-000000000901', 'TT0901TT', 'TT0901TT', 0.95,
-            'eeeeeeee-0000-4000-8000-000000000901', 'aaaaaaaa-0000-4000-8000-000000000901', request.id, 'denied', 'no_active_subscription', now()
+            'eeeeeeee-0000-4000-8000-000000000901', 'aaaaaaaa-0000-4000-8000-000000000901', request.id, 'denied', 'no_parking_spot', now()
      FROM request" \
     "$camera_fixtures"
 allowed "devices_api can journal an unreadable plate" devices_api parking_clients \

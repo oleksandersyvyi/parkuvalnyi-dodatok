@@ -143,9 +143,3 @@ export function formatPlate(plate: string): string {
   }
   return `${match[1]} ${match[2]} ${match[3]}`;
 }
-
-export function formatPrice(cents: number, currency: string): string {
-  const amount = cents / 100;
-  const suffix = currency === 'UAH' ? '₴' : currency;
-  return `${amount.toLocaleString('uk-UA', { maximumFractionDigits: 2 })} ${suffix}`;
-}

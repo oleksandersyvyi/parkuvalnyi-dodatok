@@ -14,8 +14,9 @@ INSERT INTO parking_spots (id, code) VALUES
     ('bbbbbbbb-0000-4000-8000-000000000002', 'T-02'),
     ('bbbbbbbb-0000-4000-8000-000000000003', 'T-03');
 
-INSERT INTO tariffs (id, code, name, duration_days, price_cents) VALUES
-    ('cccccccc-0000-4000-8000-000000000001', 'test_month', 'Тестовий тариф', 30, 1000);
+INSERT INTO apartments (id, number) VALUES
+    ('cccccccc-0000-4000-8000-000000000001', 9001),
+    ('cccccccc-0000-4000-8000-000000000002', 9002);
 
 INSERT INTO gates (id, code, name) VALUES
     ('dddddddd-0000-4000-8000-000000000001', 'TEST_GATE', 'Тестові ворота'),
@@ -125,59 +126,137 @@ SELECT pg_temp.expect_error('parking_spots: unknown spot type is rejected', '235
 SELECT pg_temp.expect_error('parking_spots: duplicate code is rejected', '23505',
     $$INSERT INTO parking_spots (code) VALUES ('T-01')$$);
 
-SELECT pg_temp.expect_error('tariffs: zero duration is rejected', '23514',
-    $$INSERT INTO tariffs (code, name, duration_days, price_cents) VALUES ('test_zero', 'X', 0, 100)$$);
-SELECT pg_temp.expect_error('tariffs: negative price is rejected', '23514',
-    $$INSERT INTO tariffs (code, name, duration_days, price_cents) VALUES ('test_neg', 'X', 30, -1)$$);
-SELECT pg_temp.expect_error('tariffs: lowercase currency is rejected', '23514',
-    $$INSERT INTO tariffs (code, name, duration_days, price_cents, currency) VALUES ('test_cur', 'X', 30, 100, 'uah')$$);
-SELECT pg_temp.expect_error('tariffs: invalid code is rejected', '23514',
-    $$INSERT INTO tariffs (code, name, duration_days, price_cents) VALUES ('Month!', 'X', 30, 100)$$);
-SELECT pg_temp.expect_error('tariffs: duplicate code is rejected', '23505',
-    $$INSERT INTO tariffs (code, name, duration_days, price_cents) VALUES ('test_month', 'X', 30, 100)$$);
+SELECT pg_temp.expect_error('apartments: zero number is rejected', '23514',
+    $$INSERT INTO apartments (number) VALUES (0)$$);
+SELECT pg_temp.expect_error('apartments: number above 9999 is rejected', '23514',
+    $$INSERT INTO apartments (number) VALUES (10000)$$);
+SELECT pg_temp.expect_error('apartments: duplicate number is rejected', '23505',
+    $$INSERT INTO apartments (number) VALUES (9001)$$);
+SELECT pg_temp.expect_error('clients: unknown apartment is rejected', '23503',
+    $$UPDATE clients SET apartment_id = '00000000-0000-4000-8000-000000000000' WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001'$$);
+SELECT pg_temp.expect_constraint('parking_spots: car of a client without apartment is rejected', 'parking_spots_vehicle_of_apartment',
+    $$UPDATE parking_spots SET vehicle_id = 'eeeeeeee-0000-4000-8000-000000000001' WHERE id = 'bbbbbbbb-0000-4000-8000-000000000002'$$);
 
-SELECT pg_temp.expect_error('subscriptions: ends_at before starts_at is rejected', '23514',
-    $$INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '2030-02-01', '2030-01-01', 1000)$$);
-SELECT pg_temp.expect_error('subscriptions: zero-length period is rejected', '23514',
-    $$INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '2030-01-01', '2030-01-01', 1000)$$);
-SELECT pg_temp.expect_error('subscriptions: negative price is rejected', '23514',
-    $$INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '2030-01-01', '2030-02-01', -1)$$);
-SELECT pg_temp.expect_error('subscriptions: unknown status is rejected', '23514',
-    $$INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents, status) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '2030-01-01', '2030-02-01', 1000, 'expired')$$);
-SELECT pg_temp.expect_error('subscriptions: lowercase currency is rejected', '23514',
-    $$INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents, currency) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '2030-01-01', '2030-02-01', 1000, 'uah')$$);
-SELECT pg_temp.expect_error('subscriptions: unknown tariff is rejected', '23503',
-    $$INSERT INTO subscriptions (client_id, tariff_id, starts_at, ends_at, price_cents) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000000', '2030-01-01', '2030-02-01', 1000)$$);
+DO $do$
+DECLARE
+    v_home    constant uuid := 'cccccccc-0000-4000-8000-000000000001';
+    v_other   constant uuid := 'cccccccc-0000-4000-8000-000000000002';
+    v_owner   constant uuid := 'aaaaaaaa-0000-4000-8000-000000000031';
+    v_partner constant uuid := 'aaaaaaaa-0000-4000-8000-000000000032';
+    v_first   uuid;
+    v_second  uuid;
+    v_moved   uuid[];
+BEGIN
+    INSERT INTO clients (id, phone, password_hash, first_name, last_name, status, apartment_id) VALUES
+        (v_owner, '+380990000031', 'hash', 'Квартира', 'Власник', 'active', v_home);
+    SELECT array_agg(id ORDER BY substring(code FROM '^[A-Z]*'), char_length(code), code) INTO v_moved
+    FROM parking_spots WHERE apartment_id = v_home;
+    v_first := v_moved[1];
+    v_second := v_moved[2];
+    PERFORM pg_temp.assert_true('apartments: first resident gets two parking spots automatically',
+        cardinality(v_moved) = 2);
+    PERFORM pg_temp.assert_true('apartments: only standard spots are handed out automatically',
+        NOT EXISTS (SELECT 1 FROM parking_spots WHERE apartment_id = v_home AND spot_type <> 'standard'));
+    PERFORM pg_temp.assert_true('apartments: spots of a resident without cars stay empty',
+        NOT EXISTS (SELECT 1 FROM parking_spots WHERE apartment_id = v_home AND vehicle_id IS NOT NULL));
 
-SELECT pg_temp.expect_ok('subscriptions: base subscription on spot T-01 is allowed',
-    $$INSERT INTO subscriptions (id, client_id, tariff_id, parking_spot_id, starts_at, ends_at, price_cents)
-      VALUES ('99999999-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', '2030-01-01', '2030-02-01', 1000)$$);
-SELECT pg_temp.expect_constraint('subscriptions: overlapping period on same spot is rejected', 'subscriptions_spot_no_overlap',
-    $$INSERT INTO subscriptions (client_id, parking_spot_id, starts_at, ends_at, price_cents)
-      VALUES ('aaaaaaaa-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', '2030-01-15', '2030-03-01', 1000)$$);
-SELECT pg_temp.expect_constraint('subscriptions: contained period on same spot is rejected', 'subscriptions_spot_no_overlap',
-    $$INSERT INTO subscriptions (client_id, parking_spot_id, starts_at, ends_at, price_cents)
-      VALUES ('aaaaaaaa-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', '2030-01-10', '2030-01-20', 1000)$$);
-SELECT pg_temp.expect_constraint('subscriptions: overlapping suspended subscription is rejected', 'subscriptions_spot_no_overlap',
-    $$INSERT INTO subscriptions (client_id, parking_spot_id, starts_at, ends_at, price_cents, status)
-      VALUES ('aaaaaaaa-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', '2030-01-15', '2030-03-01', 1000, 'suspended')$$);
-SELECT pg_temp.expect_ok('subscriptions: overlapping cancelled subscription is allowed',
-    $$INSERT INTO subscriptions (id, client_id, parking_spot_id, starts_at, ends_at, price_cents, status)
-      VALUES ('99999999-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', '2030-01-15', '2030-03-01', 1000, 'cancelled')$$);
-SELECT pg_temp.expect_ok('subscriptions: adjacent period on same spot is allowed',
-    $$INSERT INTO subscriptions (id, client_id, parking_spot_id, starts_at, ends_at, price_cents)
-      VALUES ('99999999-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', '2030-02-01', '2030-03-01', 1000)$$);
-SELECT pg_temp.expect_constraint('subscriptions: reactivating overlapping cancelled subscription is rejected', 'subscriptions_spot_no_overlap',
-    $$UPDATE subscriptions SET status = 'active' WHERE id = '99999999-0000-4000-8000-000000000002'$$);
-SELECT pg_temp.expect_constraint('subscriptions: extending period into a neighbour is rejected', 'subscriptions_spot_no_overlap',
-    $$UPDATE subscriptions SET ends_at = '2030-02-15' WHERE id = '99999999-0000-4000-8000-000000000001'$$);
-SELECT pg_temp.expect_ok('subscriptions: same period on a different spot is allowed',
-    $$INSERT INTO subscriptions (client_id, parking_spot_id, starts_at, ends_at, price_cents)
-      VALUES ('aaaaaaaa-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000002', '2030-01-01', '2030-02-01', 1000)$$);
-SELECT pg_temp.expect_ok('subscriptions: overlapping subscriptions without a spot are allowed',
-    $$INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents)
-      VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '2030-01-01', '2030-02-01', 1000),
-             ('aaaaaaaa-0000-4000-8000-000000000002', '2030-01-01', '2030-02-01', 1000)$$);
+    INSERT INTO vehicles (id, client_id, plate_number) VALUES ('eeeeeeee-0000-4000-8000-000000000031', v_owner, 'TT0031AA');
+    PERFORM pg_temp.assert_true('apartments: first car takes the first spot',
+        (SELECT vehicle_id FROM parking_spots WHERE id = v_first) = 'eeeeeeee-0000-4000-8000-000000000031'
+        AND (SELECT vehicle_id FROM parking_spots WHERE id = v_second) IS NULL);
+
+    INSERT INTO vehicles (id, client_id, plate_number) VALUES ('eeeeeeee-0000-4000-8000-000000000032', v_owner, 'TT0032AA');
+    PERFORM pg_temp.assert_true('apartments: second car takes the second spot',
+        (SELECT vehicle_id FROM parking_spots WHERE id = v_second) = 'eeeeeeee-0000-4000-8000-000000000032');
+
+    INSERT INTO vehicles (id, client_id, plate_number) VALUES ('eeeeeeee-0000-4000-8000-000000000035', v_owner, 'TT0035AA');
+    PERFORM pg_temp.assert_true('apartments: third car gets no spot',
+        NOT EXISTS (SELECT 1 FROM parking_spots WHERE vehicle_id = 'eeeeeeee-0000-4000-8000-000000000035'));
+
+    INSERT INTO clients (id, phone, password_hash, first_name, last_name, status, apartment_id) VALUES
+        (v_partner, '+380990000032', 'hash', 'Квартира', 'Сусід', 'active', v_home);
+    INSERT INTO vehicles (id, client_id, plate_number) VALUES ('eeeeeeee-0000-4000-8000-000000000033', v_partner, 'TT0033AA');
+    PERFORM pg_temp.assert_true('apartments: second resident shares the two spots of the apartment',
+        (SELECT count(*) FROM parking_spots WHERE apartment_id = v_home) = 2
+        AND NOT EXISTS (SELECT 1 FROM parking_spots WHERE vehicle_id = 'eeeeeeee-0000-4000-8000-000000000033'));
+
+    PERFORM pg_temp.expect_ok('apartments: car of another resident can replace a car on a spot',
+        format($$UPDATE parking_spots SET vehicle_id = 'eeeeeeee-0000-4000-8000-000000000033' WHERE id = %L$$, v_second));
+    PERFORM pg_temp.expect_constraint('apartments: one car cannot stand on both spots', 'parking_spots_vehicle_unique',
+        format($$UPDATE parking_spots SET vehicle_id = 'eeeeeeee-0000-4000-8000-000000000033' WHERE id = %L$$, v_first));
+    PERFORM pg_temp.expect_constraint('apartments: car from outside the apartment cannot be put on a spot', 'parking_spots_vehicle_of_apartment',
+        format($$UPDATE parking_spots SET vehicle_id = 'eeeeeeee-0000-4000-8000-000000000001' WHERE id = %L$$, v_first));
+    PERFORM pg_temp.expect_constraint('apartments: an apartment cannot hold a third spot', 'parking_spots_apartment_limit',
+        format($$UPDATE parking_spots SET apartment_id = %L WHERE id = (SELECT id FROM parking_spots WHERE apartment_id IS NULL ORDER BY code LIMIT 1)$$, v_home));
+    PERFORM pg_temp.expect_constraint('apartments: a new spot cannot be added as a third one', 'parking_spots_apartment_limit',
+        format($$INSERT INTO parking_spots (code, apartment_id) VALUES ('TEST-3RD', %L)$$, v_home));
+
+    DELETE FROM vehicles WHERE id = 'eeeeeeee-0000-4000-8000-000000000033';
+    PERFORM pg_temp.assert_true('apartments: deleting a car on a spot puts the next free resident car there',
+        (SELECT vehicle_id FROM parking_spots WHERE id = v_second) = 'eeeeeeee-0000-4000-8000-000000000032');
+
+    INSERT INTO vehicles (id, client_id, plate_number) VALUES ('eeeeeeee-0000-4000-8000-000000000034', v_partner, 'TT0034AA');
+    UPDATE clients SET apartment_id = v_other WHERE id = v_owner;
+    PERFORM pg_temp.assert_true('apartments: moving out frees the spots for the remaining resident cars',
+        (SELECT vehicle_id FROM parking_spots WHERE id = v_first) = 'eeeeeeee-0000-4000-8000-000000000034'
+        AND (SELECT vehicle_id FROM parking_spots WHERE id = v_second) IS NULL);
+    SELECT array_agg(vehicle_id ORDER BY substring(code FROM '^[A-Z]*'), char_length(code), code) INTO v_moved
+    FROM parking_spots WHERE apartment_id = v_other;
+    PERFORM pg_temp.assert_true('apartments: moving in gets two spots in the new apartment with the first own cars',
+        v_moved = ARRAY['eeeeeeee-0000-4000-8000-000000000031', 'eeeeeeee-0000-4000-8000-000000000032']::uuid[]);
+
+    DELETE FROM clients WHERE id = v_partner;
+    PERFORM pg_temp.assert_true('apartments: deleting the last resident keeps the spots with the apartment but empty',
+        (SELECT count(*) FROM parking_spots WHERE apartment_id = v_home) = 2
+        AND NOT EXISTS (SELECT 1 FROM parking_spots WHERE apartment_id = v_home AND vehicle_id IS NOT NULL));
+
+    UPDATE clients SET apartment_id = NULL WHERE id = v_owner;
+    PERFORM pg_temp.assert_true('apartments: unlinking a resident takes the cars off the spots',
+        (SELECT count(*) FROM parking_spots WHERE apartment_id = v_other) = 2
+        AND NOT EXISTS (SELECT 1 FROM parking_spots WHERE apartment_id = v_other AND vehicle_id IS NOT NULL));
+END
+$do$;
+
+DO $do$
+DECLARE
+    v_apartment constant uuid := 'cccccccc-0000-4000-8000-000000000003';
+    v_disabled  uuid[];
+BEGIN
+    WITH changed AS (
+        UPDATE parking_spots SET is_active = false WHERE apartment_id IS NULL AND is_active RETURNING id
+    )
+    SELECT array_agg(id) INTO v_disabled FROM changed;
+    INSERT INTO parking_spots (code, spot_type) VALUES ('Q10', 'standard'), ('Q9', 'standard'), ('Q2', 'standard'), ('Q1', 'ev');
+    INSERT INTO parking_spots (code, is_active) VALUES ('Q0', false);
+    INSERT INTO apartments (id, number) VALUES (v_apartment, 9003);
+    INSERT INTO clients (id, phone, password_hash, first_name, last_name, status, apartment_id) VALUES
+        ('aaaaaaaa-0000-4000-8000-000000000033', '+380990000033', 'hash', 'Квартира', 'Новосел', 'active', v_apartment);
+    PERFORM pg_temp.assert_true('apartments: allocation picks the first free standard spots in natural order',
+        (SELECT array_agg(code ORDER BY code) FROM parking_spots WHERE apartment_id = v_apartment) = ARRAY['Q2', 'Q9']);
+
+    INSERT INTO apartments (number) VALUES (9005);
+    INSERT INTO clients (phone, password_hash, first_name, last_name, status, apartment_id)
+    SELECT '+380990000035', 'hash', 'Квартира', 'Одне місце', 'active', id FROM apartments WHERE number = 9005;
+    PERFORM pg_temp.assert_true('apartments: apartment gets the last free standard spot when only one is left',
+        (SELECT array_agg(s.code) FROM parking_spots s JOIN apartments a ON a.id = s.apartment_id WHERE a.number = 9005) = ARRAY['Q10']);
+
+    INSERT INTO apartments (number) VALUES (9004);
+    PERFORM pg_temp.expect_ok('apartments: resident is saved even when no free standard spot is left',
+        $$INSERT INTO clients (phone, password_hash, first_name, last_name, status, apartment_id)
+          SELECT '+380990000034', 'hash', 'Квартира', 'Без місця', 'active', id FROM apartments WHERE number = 9004$$);
+    PERFORM pg_temp.assert_true('apartments: special spots are never handed out automatically',
+        NOT EXISTS (SELECT 1 FROM parking_spots s JOIN apartments a ON a.id = s.apartment_id WHERE a.number = 9004)
+        AND EXISTS (SELECT 1 FROM parking_spots WHERE code = 'Q1' AND is_active AND apartment_id IS NULL));
+    PERFORM pg_temp.expect_constraint('restrict: deleting apartment with residents is rejected', 'clients_apartment_id_fkey',
+        $$DELETE FROM apartments WHERE number = 9004$$);
+
+    DELETE FROM clients WHERE phone IN ('+380990000034', '+380990000035');
+    UPDATE parking_spots SET apartment_id = NULL WHERE code = 'Q10';
+    DELETE FROM apartments WHERE number IN (9004, 9005);
+    DELETE FROM parking_spots WHERE code IN ('Q10', 'Q1', 'Q0');
+    UPDATE parking_spots SET is_active = true WHERE id = ANY (v_disabled);
+END
+$do$;
 
 SELECT pg_temp.expect_constraint('gates: latitude without longitude is rejected', 'gates_coordinates_pair',
     $$INSERT INTO gates (code, name, latitude, geofence_radius_m) VALUES ('TEST_G2', 'X', 50.45, 50)$$);
@@ -368,49 +447,6 @@ SELECT pg_temp.expect_error('verification codes: expiry not after creation is re
 SELECT pg_temp.expect_ok('verification codes: valid code is allowed',
     $$INSERT INTO client_verification_codes (client_id, purpose, code_hash, expires_at) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'activation', 'h', now() + interval '10 minutes')$$);
 
-DO $do$
-BEGIN
-    INSERT INTO clients (id, phone, password_hash, first_name, last_name, status) VALUES
-        ('aaaaaaaa-0000-4000-8000-000000000021', '+380990000021', 'hash', 'Вид', 'Активний', 'active'),
-        ('aaaaaaaa-0000-4000-8000-000000000022', '+380990000022', 'hash', 'Вид', 'Заблокований', 'blocked'),
-        ('aaaaaaaa-0000-4000-8000-000000000023', '+380990000023', NULL, 'Вид', 'Очікує', 'pending');
-
-    INSERT INTO subscriptions (id, client_id, starts_at, ends_at, status, price_cents) VALUES
-        ('66666666-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000021', now() - interval '1 day', now() + interval '1 day', 'active', 100),
-        ('66666666-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000022', now() - interval '1 day', now() + interval '1 day', 'active', 100),
-        ('66666666-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000021', now() - interval '10 days', now() - interval '1 day', 'active', 100),
-        ('66666666-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000021', now() + interval '1 day', now() + interval '10 days', 'active', 100),
-        ('66666666-0000-4000-8000-000000000005', 'aaaaaaaa-0000-4000-8000-000000000021', now() - interval '1 day', now() + interval '1 day', 'suspended', 100),
-        ('66666666-0000-4000-8000-000000000006', 'aaaaaaaa-0000-4000-8000-000000000021', now() - interval '1 day', now() + interval '1 day', 'cancelled', 100),
-        ('66666666-0000-4000-8000-000000000007', 'aaaaaaaa-0000-4000-8000-000000000021', now() - interval '1 day', now(), 'active', 100),
-        ('66666666-0000-4000-8000-000000000008', 'aaaaaaaa-0000-4000-8000-000000000021', now(), now() + interval '1 day', 'active', 100),
-        ('66666666-0000-4000-8000-000000000009', 'aaaaaaaa-0000-4000-8000-000000000023', now() - interval '1 day', now() + interval '1 day', 'active', 100);
-
-    PERFORM pg_temp.assert_true('active_subscriptions: current active subscription is included',
-        EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000001'));
-    PERFORM pg_temp.assert_true('active_subscriptions: blocked client is excluded',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000002'));
-    PERFORM pg_temp.assert_true('active_subscriptions: expired subscription is excluded',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000003'));
-    PERFORM pg_temp.assert_true('active_subscriptions: future subscription is excluded',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000004'));
-    PERFORM pg_temp.assert_true('active_subscriptions: suspended subscription is excluded',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000005'));
-    PERFORM pg_temp.assert_true('active_subscriptions: cancelled subscription is excluded',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000006'));
-    PERFORM pg_temp.assert_true('active_subscriptions: subscription ending exactly now is excluded',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000007'));
-    PERFORM pg_temp.assert_true('active_subscriptions: subscription starting exactly now is included',
-        EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000008'));
-    PERFORM pg_temp.assert_true('active_subscriptions: pending client is excluded',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE id = '66666666-0000-4000-8000-000000000009'));
-
-    UPDATE clients SET status = 'blocked' WHERE id = 'aaaaaaaa-0000-4000-8000-000000000021';
-    PERFORM pg_temp.assert_true('active_subscriptions: blocking a client removes access immediately',
-        NOT EXISTS (SELECT 1 FROM active_subscriptions WHERE client_id = 'aaaaaaaa-0000-4000-8000-000000000021'));
-END
-$do$;
-
 SELECT pg_temp.assert_true('updated_at: every table with updated_at has a BEFORE UPDATE row trigger calling set_updated_at',
     NOT EXISTS (
         SELECT 1
@@ -452,8 +488,8 @@ BEGIN
     SELECT updated_at INTO v_updated FROM gates WHERE id = 'dddddddd-0000-4000-8000-000000000009';
     PERFORM pg_temp.assert_true('updated_at: update bumps gates.updated_at', v_updated = now());
 
-    UPDATE subscriptions SET updated_at = now() - interval '1 day' WHERE id = '99999999-0000-4000-8000-000000000001';
-    SELECT updated_at INTO v_updated FROM subscriptions WHERE id = '99999999-0000-4000-8000-000000000001';
+    UPDATE apartments SET updated_at = now() - interval '1 day' WHERE id = 'cccccccc-0000-4000-8000-000000000001';
+    SELECT updated_at INTO v_updated FROM apartments WHERE id = 'cccccccc-0000-4000-8000-000000000001';
     PERFORM pg_temp.assert_true('updated_at: explicit updated_at is overridden by trigger', v_updated = now());
 END
 $do$;
@@ -478,19 +514,16 @@ BEGIN
 END
 $do$;
 
-INSERT INTO subscriptions (client_id, starts_at, ends_at, price_cents)
-VALUES ('aaaaaaaa-0000-4000-8000-000000000004', '2030-01-01', '2030-02-01', 1000);
-
 INSERT INTO gate_open_requests (client_id, gate_id, status, resolved_at)
 VALUES ('aaaaaaaa-0000-4000-8000-000000000005', 'dddddddd-0000-4000-8000-000000000001', 'opened', now());
 
-SELECT pg_temp.expect_constraint('restrict: deleting client with subscriptions is rejected', 'subscriptions_client_id_fkey',
-    $$DELETE FROM clients WHERE id = 'aaaaaaaa-0000-4000-8000-000000000004'$$);
 SELECT pg_temp.expect_constraint('restrict: deleting client with gate requests is rejected', 'gate_open_requests_client_id_fkey',
     $$DELETE FROM clients WHERE id = 'aaaaaaaa-0000-4000-8000-000000000005'$$);
 SELECT pg_temp.assert_true('restrict: rejected client deletion keeps the history',
-    EXISTS (SELECT 1 FROM subscriptions WHERE client_id = 'aaaaaaaa-0000-4000-8000-000000000004')
-    AND EXISTS (SELECT 1 FROM gate_open_requests WHERE client_id = 'aaaaaaaa-0000-4000-8000-000000000005'));
+    EXISTS (SELECT 1 FROM gate_open_requests WHERE client_id = 'aaaaaaaa-0000-4000-8000-000000000005'));
+
+SELECT pg_temp.expect_constraint('restrict: deleting apartment with a parking spot is rejected', 'parking_spots_apartment_id_fkey',
+    $$DELETE FROM apartments WHERE id = 'cccccccc-0000-4000-8000-000000000001'$$);
 
 DO $do$
 DECLARE
@@ -527,10 +560,6 @@ SELECT pg_temp.expect_constraint('restrict: deleting gate with requests is rejec
     $$DELETE FROM gates WHERE id = 'dddddddd-0000-4000-8000-000000000001'$$);
 SELECT pg_temp.expect_ok('restrict: deleting gate without requests is allowed',
     $$DELETE FROM gates WHERE code IN ('TEST_G3', 'TEST_G4')$$);
-SELECT pg_temp.expect_constraint('restrict: deleting tariff used by subscription is rejected', 'subscriptions_tariff_id_fkey',
-    $$DELETE FROM tariffs WHERE id = 'cccccccc-0000-4000-8000-000000000001'$$);
-SELECT pg_temp.expect_constraint('restrict: deleting spot used by subscription is rejected', 'subscriptions_parking_spot_id_fkey',
-    $$DELETE FROM parking_spots WHERE id = 'bbbbbbbb-0000-4000-8000-000000000001'$$);
 
 SELECT pg_temp.finish();
 ROLLBACK;

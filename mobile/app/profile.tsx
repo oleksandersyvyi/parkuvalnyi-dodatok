@@ -1,60 +1,24 @@
 import Constants from 'expo-constants';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '@/api/endpoints';
-import type { GuestPass, Subscription, SubscriptionState } from '@/api/types';
+import type { GuestPass } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
 import { confirmAction } from '@/confirm';
 import { Screen } from '@/components/Screen';
-import { Button, Card, EmptyState, ErrorBanner, ListRow, StatusText, type StatusTone } from '@/components/ui';
-import { capitalize, formatDate, formatPhone } from '@/format';
-import { errorMessage, subscriptionStateLabels } from '@/messages';
+import { Button, Card, EmptyState, ErrorBanner, ListRow } from '@/components/ui';
+import { formatPhone } from '@/format';
+import { errorMessage, noApartmentMessage, spotVehicleLabel } from '@/messages';
 import { colors, space, type } from '@/theme';
-
-const stateOrder: Record<SubscriptionState, number> = {
-  active: 0,
-  upcoming: 1,
-  suspended: 2,
-  expired: 3,
-  cancelled: 4,
-};
-
-const stateTone: Record<SubscriptionState, StatusTone> = {
-  active: 'success',
-  upcoming: 'accent',
-  suspended: 'danger',
-  expired: 'muted',
-  cancelled: 'muted',
-};
-
-function subscriptionDetails(item: Subscription): string {
-  const period =
-    item.state === 'upcoming'
-      ? `з ${formatDate(item.starts_at)}`
-      : item.state === 'expired'
-        ? `закінчився ${formatDate(item.ends_at)}`
-        : `до ${formatDate(item.ends_at)}`;
-  const spot = item.parking_spot_code ? `місце ${item.parking_spot_code}` : 'будь-яке вільне місце';
-  return capitalize(`${period} · ${spot}`);
-}
 
 function plannedGuests(passes: GuestPass[]): number {
   return passes.filter((pass) => pass.state === 'active' || pass.state === 'upcoming').length;
 }
 
-function relevantSubscriptions(items: Subscription[]): Subscription[] {
-  const sorted = [...items].sort(
-    (left, right) => stateOrder[left.state] - stateOrder[right.state] || right.ends_at.localeCompare(left.ends_at),
-  );
-  const current = sorted.filter((item) => item.state === 'active' || item.state === 'upcoming' || item.state === 'suspended');
-  return current.length > 0 ? current : sorted.slice(0, 1);
-}
-
 export default function ProfileScreen() {
   const { profile, reloadProfile, signOut } = useAuth();
-  const [subscriptions, setSubscriptions] = useState<Subscription[] | null>(null);
   const [vehicleCount, setVehicleCount] = useState<number | null>(null);
   const [guestCount, setGuestCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,9 +35,8 @@ export default function ProfileScreen() {
         .catch(() => undefined);
       (async () => {
         try {
-          const [loadedSubscriptions, vehicles] = await Promise.all([api.subscriptions(), api.vehicles(), reloadProfile()]);
+          const [vehicles] = await Promise.all([api.vehicles(), reloadProfile()]);
           if (!active) return;
-          setSubscriptions(relevantSubscriptions(loadedSubscriptions));
           setVehicleCount(vehicles.length);
           setError(null);
         } catch (caught) {
@@ -109,29 +72,26 @@ export default function ProfileScreen() {
 
         {error ? <ErrorBanner message={error} /> : null}
 
-        {subscriptions === null ? (
-          <Card style={styles.loadingCard}>
-            <ActivityIndicator color={colors.accent} />
+        {profile ? (
+          <Card style={styles.apartment}>
+            {profile.apartment_number === null ? (
+              <EmptyState title={noApartmentMessage} text="Зверніться до адміністратора будинку." />
+            ) : (
+              <>
+                <Text style={styles.apartmentTitle}>Квартира {profile.apartment_number}</Text>
+                {profile.parking_spots.length === 0 ? (
+                  <Text style={styles.details}>Паркомісця ще не закріплені</Text>
+                ) : (
+                  profile.parking_spots.map((spot) => (
+                    <Text key={spot.id} style={styles.details}>
+                      Паркомісце {spot.code} · {spotVehicleLabel(spot)}
+                    </Text>
+                  ))
+                )}
+              </>
+            )}
           </Card>
-        ) : subscriptions.length === 0 ? (
-          <Card style={styles.subscription}>
-            <EmptyState title="Абонемента немає" text="Оформити його можна в адміністратора паркінгу." />
-          </Card>
-        ) : (
-          <View style={styles.stack}>
-            {subscriptions.map((item) => (
-              <Card key={item.id} style={styles.subscription}>
-                <View style={styles.subscriptionHead}>
-                  <Text style={styles.tariff} numberOfLines={1}>
-                    {item.tariff_name ?? 'Абонемент'}
-                  </Text>
-                  <StatusText label={subscriptionStateLabels[item.state]} tone={stateTone[item.state]} />
-                </View>
-                <Text style={styles.details}>{subscriptionDetails(item)}</Text>
-              </Card>
-            ))}
-          </View>
-        )}
+        ) : null}
 
         <Card style={styles.menu}>
           <ListRow
@@ -181,28 +141,14 @@ const styles = StyleSheet.create({
     ...type.caption,
     color: colors.textMuted,
   },
-  loadingCard: {
-    paddingVertical: space.xl,
-    alignItems: 'center',
-  },
-  stack: {
-    gap: space.md,
-  },
-  subscription: {
+  apartment: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     gap: space.xs,
   },
-  subscriptionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.md,
-  },
-  tariff: {
+  apartmentTitle: {
     ...type.heading,
     color: colors.text,
-    flex: 1,
   },
   details: {
     ...type.caption,

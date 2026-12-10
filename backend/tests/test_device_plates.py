@@ -105,11 +105,11 @@ async def test_device_info(api: AsyncClient, factory: Factory) -> None:
     assert body["gate_code"] == gate.code
 
 
-async def test_known_plate_with_subscription_opens(
+async def test_plate_of_car_on_spot_opens(
     api: AsyncClient, factory: Factory, db: DbHandles
 ) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate()
     device, api_key = await factory.camera(gate)
@@ -135,9 +135,24 @@ async def test_known_plate_with_subscription_opens(
     assert [(item["source"], item["status"]) for item in history.json()] == [("camera", "opened")]
 
 
+async def test_only_cars_on_spots_are_let_in(api: AsyncClient, factory: Factory) -> None:
+    client = await factory.client()
+    on_spot = await factory.vehicle(client)
+    await factory.parking(client, on_spot)
+    await factory.vehicle(client)
+    third = await factory.vehicle(client)
+    gate = await factory.gate()
+    _, api_key = await factory.camera(gate)
+
+    denied = await send_plate(api, api_key, third.plate_number)
+    assert (denied["decision"], denied["reason"]) == ("denied", "no_parking_spot")
+    assert denied["driver"] == "Тест К."
+    assert (await send_plate(api, api_key, on_spot.plate_number))["decision"] == "opened"
+
+
 async def test_ocr_confusions_are_fixed_before_lookup(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     await factory.vehicle(client, plate_number="KA1234IB")
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
@@ -166,15 +181,15 @@ async def test_unknown_plate_is_denied_and_logged(api: AsyncClient, factory: Fac
 @pytest.mark.parametrize(
     ("setup", "reason"),
     [
-        ("no_subscription", "no_active_subscription"),
+        ("no_spot", "no_parking_spot"),
         ("blocked_client", "client_inactive"),
         ("gate_maintenance", "gate_unavailable"),
     ],
 )
 async def test_known_plate_denied_for_reason(api: AsyncClient, factory: Factory, setup: str, reason: str) -> None:
     client = await factory.client(status="blocked" if setup == "blocked_client" else "active")
-    if setup != "no_subscription":
-        await factory.subscription(client)
+    if setup != "no_spot":
+        await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate(status="maintenance" if setup == "gate_maintenance" else "active")
     _, api_key = await factory.camera(gate)
@@ -187,7 +202,7 @@ async def test_known_plate_denied_for_reason(api: AsyncClient, factory: Factory,
 
 async def test_low_confidence_and_unreadable_are_ignored(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
@@ -203,7 +218,7 @@ async def test_low_confidence_and_unreadable_are_ignored(api: AsyncClient, facto
 
 async def test_same_plate_twice_is_duplicate(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate()
     other_gate = await factory.gate()
@@ -220,7 +235,7 @@ async def test_same_plate_twice_is_duplicate(api: AsyncClient, factory: Factory)
 
 async def test_camera_opening_blocks_app_double_open(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
@@ -255,7 +270,7 @@ async def test_camera_role_sees_only_needed_client_columns(db: DbHandles) -> Non
 
 async def test_registration_and_camera_agree_on_zero_versus_o(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
     tokens = await login_client(api, client)
@@ -275,7 +290,7 @@ async def test_controller_failure_is_logged_not_crashing(
 ) -> None:
     app.dependency_overrides[get_gate_controller] = lambda: BrokenController(raises)
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
@@ -297,7 +312,7 @@ async def test_denied_repeats_are_deduplicated(api: AsyncClient, factory: Factor
     _, api_key = await factory.camera(gate)
 
     results = [await send_plate(api, api_key, vehicle.plate_number) for _ in range(4)]
-    assert results[0]["reason"] == "no_active_subscription"
+    assert results[0]["reason"] == "no_parking_spot"
     assert [(item["decision"], item["reason"]) for item in results[1:]] == [("ignored", "duplicate")] * 3
     assert all(item["gate_request_id"] is None for item in results[1:])
 
@@ -313,7 +328,7 @@ async def test_denied_repeats_are_deduplicated(api: AsyncClient, factory: Factor
 async def test_window_expiry_allows_new_decision(app: FastAPI, api: AsyncClient, factory: Factory) -> None:
     app.dependency_overrides[get_settings] = lambda: get_settings().model_copy(update={"plate_repeat_seconds": 0})
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
@@ -327,14 +342,14 @@ async def test_window_expiry_allows_new_decision(app: FastAPI, api: AsyncClient,
 
 async def test_pending_client_and_disabled_gate(api: AsyncClient, factory: Factory) -> None:
     pending = await factory.client(status="pending", password=None)
-    await factory.subscription(pending)
+    await factory.parking(pending)
     pending_car = await factory.vehicle(pending)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
     assert (await send_plate(api, api_key, pending_car.plate_number))["reason"] == "client_inactive"
 
     active = await factory.client()
-    await factory.subscription(active)
+    await factory.parking(active)
     car = await factory.vehicle(active)
     disabled_gate = await factory.gate(status="disabled")
     _, disabled_key = await factory.camera(disabled_gate)

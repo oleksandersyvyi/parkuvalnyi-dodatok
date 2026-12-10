@@ -1,15 +1,11 @@
 from collections.abc import Iterable, Mapping
-from datetime import datetime
 from typing import Any, TypeVar
 
-from sqlalchemy import Select, and_, func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import conflict, not_found, violated_constraint
-from app.models.clients import Subscription
-from app.schemas.admin import AdminSubscriptionBase, AdminSubscriptionOut
-from app.services.gates import subscription_state
 
 T = TypeVar("T")
 
@@ -60,18 +56,3 @@ def like_pattern(value: str) -> str:
     escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
 
-
-def subscription_out(subscription: Subscription, now: datetime) -> AdminSubscriptionOut:
-    base = AdminSubscriptionBase.model_validate(subscription)
-    return AdminSubscriptionOut(**base.model_dump(), state=subscription_state(subscription, now))
-
-
-def subscription_state_condition(state: str) -> Any:
-    if state in ("suspended", "cancelled"):
-        return Subscription.status == state
-    active = Subscription.status == "active"
-    if state == "expired":
-        return and_(active, Subscription.ends_at <= func.now())
-    if state == "upcoming":
-        return and_(active, Subscription.starts_at > func.now(), Subscription.ends_at > func.now())
-    return and_(active, Subscription.starts_at <= func.now(), Subscription.ends_at > func.now())

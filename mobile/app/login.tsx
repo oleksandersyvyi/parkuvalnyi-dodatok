@@ -77,7 +77,7 @@ export default function LoginScreen() {
           <Button label="Увійти" onPress={submit} loading={loading} style={styles.submit} />
         </View>
 
-        <Text style={styles.hint}>Немає акаунта? Його створює адміністратор паркінгу.</Text>
+        <Text style={styles.hint}>Немає акаунта? Його створює адміністратор будинку.</Text>
       </ScrollView>
     </Screen>
   );

@@ -23,7 +23,7 @@ INSERT INTO gate_devices (id, gate_id, name, api_key_hash) VALUES
 
 INSERT INTO gate_open_requests (id, client_id, gate_id, vehicle_id, source, status, denial_reason, resolved_at) VALUES
     ('77777777-0000-4000-8000-000000000101', 'aaaaaaaa-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'eeeeeeee-0000-4000-8000-000000000101', 'camera', 'opened', NULL, now()),
-    ('77777777-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'eeeeeeee-0000-4000-8000-000000000101', 'camera', 'denied', 'no_active_subscription', now());
+    ('77777777-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'eeeeeeee-0000-4000-8000-000000000101', 'camera', 'denied', 'no_parking_spot', now());
 
 SELECT pg_temp.expect_ok('gate_devices: second camera on the same gate is allowed',
     $$INSERT INTO gate_devices (id, gate_id, name, api_key_hash)
@@ -115,7 +115,7 @@ SELECT pg_temp.assert_true('gate requests: default source is app',
     (SELECT source FROM gate_open_requests WHERE id = '77777777-0000-4000-8000-000000000103') = 'app');
 SELECT pg_temp.expect_ok('gate requests: camera source is allowed',
     $$INSERT INTO gate_open_requests (client_id, gate_id, source, status, denial_reason, resolved_at)
-      VALUES ('aaaaaaaa-0000-4000-8000-000000000102', 'dddddddd-0000-4000-8000-000000000101', 'camera', 'denied', 'no_active_subscription', now())$$);
+      VALUES ('aaaaaaaa-0000-4000-8000-000000000102', 'dddddddd-0000-4000-8000-000000000101', 'camera', 'denied', 'no_parking_spot', now())$$);
 SELECT pg_temp.expect_ok('gate requests: explicit app source is allowed',
     $$INSERT INTO gate_open_requests (client_id, gate_id, source, status, resolved_at)
       VALUES ('aaaaaaaa-0000-4000-8000-000000000102', 'dddddddd-0000-4000-8000-000000000101', 'app', 'expired', now())$$);
@@ -144,16 +144,16 @@ SELECT pg_temp.assert_true('plate_recognitions: created_at defaults to now and c
 SELECT pg_temp.expect_ok('plate_recognitions: denied recognition linked to a denied gate request is allowed',
     $$INSERT INTO plate_recognitions (id, device_id, gate_id, raw_text, plate_number, confidence, vehicle_id, client_id, gate_request_id, decision, reason, captured_at)
       VALUES ('14141414-0000-4000-8000-000000000102', '13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.95,
-              'eeeeeeee-0000-4000-8000-000000000101', 'aaaaaaaa-0000-4000-8000-000000000101', '77777777-0000-4000-8000-000000000102', 'denied', 'no_active_subscription', now())$$);
+              'eeeeeeee-0000-4000-8000-000000000101', 'aaaaaaaa-0000-4000-8000-000000000101', '77777777-0000-4000-8000-000000000102', 'denied', 'no_parking_spot', now())$$);
 SELECT pg_temp.expect_ok('plate_recognitions: unknown plate is denied without vehicle, client and gate request',
     $$INSERT INTO plate_recognitions (id, device_id, gate_id, raw_text, plate_number, confidence, decision, reason, captured_at)
       VALUES ('14141414-0000-4000-8000-000000000105', '13131313-0000-4000-8000-000000000102', 'dddddddd-0000-4000-8000-000000000102', 'TC9999TC', 'TC9999TC', 0.9, 'denied', 'unknown_plate', now())$$);
 SELECT pg_temp.expect_ok('plate_recognitions: denied recognitions with own vehicle and client but without gate request are allowed',
     $$INSERT INTO plate_recognitions (id, device_id, gate_id, raw_text, plate_number, confidence, vehicle_id, client_id, decision, reason, captured_at) VALUES
         ('14141414-0000-4000-8000-000000000103', '13131313-0000-4000-8000-000000000102', 'dddddddd-0000-4000-8000-000000000102', 'TC0102TC', 'TC0102TC', 0.93,
-         'eeeeeeee-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000102', 'denied', 'no_active_subscription', now()),
+         'eeeeeeee-0000-4000-8000-000000000102', 'aaaaaaaa-0000-4000-8000-000000000102', 'denied', 'no_parking_spot', now()),
         ('14141414-0000-4000-8000-000000000104', '13131313-0000-4000-8000-000000000102', 'dddddddd-0000-4000-8000-000000000102', 'TC0103TC', 'TC0103TC', 0.91,
-         'eeeeeeee-0000-4000-8000-000000000103', 'aaaaaaaa-0000-4000-8000-000000000103', 'denied', 'no_active_subscription', now())$$);
+         'eeeeeeee-0000-4000-8000-000000000103', 'aaaaaaaa-0000-4000-8000-000000000103', 'denied', 'no_parking_spot', now())$$);
 SELECT pg_temp.expect_ok('plate_recognitions: client without a vehicle is allowed',
     $$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, client_id, decision, reason, captured_at)
       VALUES ('13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9, 'aaaaaaaa-0000-4000-8000-000000000101', 'denied', 'client_inactive', now())$$);
@@ -170,7 +170,7 @@ SELECT pg_temp.expect_ok('plate_recognitions: the same plate can be journaled re
 SELECT pg_temp.expect_ok('plate_recognitions: every denial reason is allowed for a denied decision',
     $$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, decision, reason, captured_at)
       SELECT '13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9, 'denied', r.reason, now()
-      FROM unnest(ARRAY['unknown_plate', 'gate_unavailable', 'client_inactive', 'no_active_subscription', 'controller_failed']) AS r (reason)$$);
+      FROM unnest(ARRAY['unknown_plate', 'gate_unavailable', 'client_inactive', 'no_parking_spot', 'controller_failed']) AS r (reason)$$);
 SELECT pg_temp.expect_ok('plate_recognitions: every ignore reason is allowed for an ignored decision',
     $$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, decision, reason, captured_at)
       SELECT '13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9, 'ignored', r.reason, now()
@@ -194,19 +194,19 @@ SELECT pg_temp.expect_error('plate_recognitions: missing gate is rejected', '235
 SELECT pg_temp.expect_constraint('plate_recognitions: unknown vehicle is rejected', 'plate_recognitions_vehicle_fkey',
     $$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, vehicle_id, client_id, decision, reason, captured_at)
       VALUES ('13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9,
-              '00000000-0000-4000-8000-000000000000', 'aaaaaaaa-0000-4000-8000-000000000101', 'denied', 'no_active_subscription', now())$$);
+              '00000000-0000-4000-8000-000000000000', 'aaaaaaaa-0000-4000-8000-000000000101', 'denied', 'no_parking_spot', now())$$);
 SELECT pg_temp.expect_constraint('plate_recognitions: another client''s vehicle is rejected', 'plate_recognitions_vehicle_fkey',
     $$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, vehicle_id, client_id, decision, reason, captured_at)
       VALUES ('13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9,
-              'eeeeeeee-0000-4000-8000-000000000101', 'aaaaaaaa-0000-4000-8000-000000000102', 'denied', 'no_active_subscription', now())$$);
+              'eeeeeeee-0000-4000-8000-000000000101', 'aaaaaaaa-0000-4000-8000-000000000102', 'denied', 'no_parking_spot', now())$$);
 SELECT pg_temp.expect_constraint('plate_recognitions: vehicle without a client is rejected', 'plate_recognitions_vehicle_needs_client',
     $$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, vehicle_id, decision, reason, captured_at)
       VALUES ('13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9,
-              'eeeeeeee-0000-4000-8000-000000000101', 'denied', 'no_active_subscription', now())$$);
+              'eeeeeeee-0000-4000-8000-000000000101', 'denied', 'no_parking_spot', now())$$);
 SELECT pg_temp.expect_constraint('plate_recognitions: unknown vehicle without a client is rejected', 'plate_recognitions_vehicle_needs_client',
     $$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, vehicle_id, decision, reason, captured_at)
       VALUES ('13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9,
-              '00000000-0000-4000-8000-000000000000', 'denied', 'no_active_subscription', now())$$);
+              '00000000-0000-4000-8000-000000000000', 'denied', 'no_parking_spot', now())$$);
 SELECT pg_temp.expect_constraint('plate_recognitions: switching to another client''s vehicle on update is rejected', 'plate_recognitions_vehicle_fkey',
     $$UPDATE plate_recognitions SET vehicle_id = 'eeeeeeee-0000-4000-8000-000000000102' WHERE id = '14141414-0000-4000-8000-000000000102'$$);
 SELECT pg_temp.expect_constraint('plate_recognitions: switching to another client while keeping the vehicle is rejected', 'plate_recognitions_vehicle_fkey',
@@ -326,7 +326,7 @@ BEGIN
             format($sql$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, decision, reason, captured_at)
                         VALUES ('13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9, 'denied', %L, now())$sql$, v_reason));
     END LOOP;
-    FOREACH v_reason IN ARRAY ARRAY['unknown_plate', 'gate_unavailable', 'client_inactive', 'no_active_subscription', 'controller_failed'] LOOP
+    FOREACH v_reason IN ARRAY ARRAY['unknown_plate', 'gate_unavailable', 'client_inactive', 'no_parking_spot', 'controller_failed'] LOOP
         PERFORM pg_temp.expect_constraint(format('plate_recognitions: ignored decision with denial reason %s is rejected', v_reason), 'plate_recognitions_reason_kind',
             format($sql$INSERT INTO plate_recognitions (device_id, gate_id, raw_text, plate_number, confidence, decision, reason, captured_at)
                         VALUES ('13131313-0000-4000-8000-000000000101', 'dddddddd-0000-4000-8000-000000000101', 'TC0101TC', 'TC0101TC', 0.9, 'ignored', %L, now())$sql$, v_reason));
@@ -380,7 +380,7 @@ SELECT pg_temp.assert_true('set null: deleting a vehicle keeps its recognition w
     EXISTS (SELECT 1 FROM plate_recognitions
             WHERE id = '14141414-0000-4000-8000-000000000103' AND vehicle_id IS NULL
               AND client_id = 'aaaaaaaa-0000-4000-8000-000000000102' AND plate_number = 'TC0102TC'
-              AND decision = 'denied' AND reason = 'no_active_subscription'));
+              AND decision = 'denied' AND reason = 'no_parking_spot'));
 
 SELECT pg_temp.expect_constraint('restrict: deleting a client with recognitions is rejected', 'plate_recognitions_client_id_fkey',
     $$DELETE FROM clients WHERE id = 'aaaaaaaa-0000-4000-8000-000000000103'$$);

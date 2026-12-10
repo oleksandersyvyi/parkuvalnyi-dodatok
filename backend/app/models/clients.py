@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv6Address
 
-from sqlalchemy import CHAR, REAL, FetchedValue, ForeignKey, ForeignKeyConstraint, LargeBinary, Numeric
+from sqlalchemy import REAL, FetchedValue, ForeignKey, ForeignKeyConstraint, LargeBinary, Numeric
 from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -24,6 +24,7 @@ class Client(ClientsBase):
     failed_login_attempts: Mapped[int] = mapped_column(server_default="0")
     locked_until: Mapped[datetime | None]
     last_login_at: Mapped[datetime | None]
+    apartment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("apartments.id", ondelete="RESTRICT"))
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 
@@ -41,6 +42,15 @@ class Vehicle(ClientsBase):
     updated_at: Mapped[UpdatedAt]
 
 
+class Apartment(ClientsBase):
+    __tablename__ = "apartments"
+
+    id: Mapped[UuidPk]
+    number: Mapped[int]
+    created_at: Mapped[CreatedAt]
+    updated_at: Mapped[UpdatedAt]
+
+
 class ParkingSpot(ClientsBase):
     __tablename__ = "parking_spots"
 
@@ -49,36 +59,8 @@ class ParkingSpot(ClientsBase):
     zone: Mapped[str | None]
     spot_type: Mapped[str] = mapped_column(server_default="standard")
     is_active: Mapped[bool] = mapped_column(server_default="true")
-    created_at: Mapped[CreatedAt]
-    updated_at: Mapped[UpdatedAt]
-
-
-class Tariff(ClientsBase):
-    __tablename__ = "tariffs"
-
-    id: Mapped[UuidPk]
-    code: Mapped[str]
-    name: Mapped[str]
-    duration_days: Mapped[int]
-    price_cents: Mapped[int]
-    currency: Mapped[str] = mapped_column(CHAR(3), server_default="UAH")
-    is_active: Mapped[bool] = mapped_column(server_default="true")
-    created_at: Mapped[CreatedAt]
-    updated_at: Mapped[UpdatedAt]
-
-
-class Subscription(ClientsBase):
-    __tablename__ = "subscriptions"
-
-    id: Mapped[UuidPk]
-    client_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"))
-    tariff_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tariffs.id", ondelete="RESTRICT"))
-    parking_spot_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("parking_spots.id", ondelete="RESTRICT"))
-    starts_at: Mapped[datetime]
-    ends_at: Mapped[datetime]
-    status: Mapped[str] = mapped_column(server_default="active")
-    price_cents: Mapped[int]
-    currency: Mapped[str] = mapped_column(CHAR(3), server_default="UAH")
+    apartment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("apartments.id", ondelete="RESTRICT"))
+    vehicle_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("vehicles.id", ondelete="SET NULL"))
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 

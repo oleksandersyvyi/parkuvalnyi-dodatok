@@ -101,19 +101,70 @@ async def test_vehicle_limit(api: AsyncClient, factory: Factory) -> None:
     assert response.json()["detail"] == "vehicle_limit_reached"
 
 
-async def test_subscriptions_list_includes_tariff_and_spot(api: AsyncClient, factory: Factory) -> None:
+async def test_profile_shows_apartment_spot_and_car(api: AsyncClient, factory: Factory) -> None:
     client = await factory.client()
-    tariff = await factory.tariff()
-    spot = await factory.spot()
-    await factory.subscription(client, tariff=tariff, spot=spot)
+    vehicle = await factory.vehicle(client, "AA0067AA")
+    spot = await factory.parking(client, vehicle)
+    apartment = await factory.apartment_of(client)
     tokens = await login_client(api, client)
 
-    response = await api.get("/api/v1/subscriptions", headers=bearer(tokens))
-    assert response.status_code == 200
-    [item] = response.json()
-    assert item["state"] == "active"
-    assert item["tariff_name"] == tariff.name
-    assert item["parking_spot_code"] == spot.code
+    spots = await factory.spots_of(apartment)
+    me = (await api.get("/api/v1/me", headers=bearer(tokens))).json()
+    assert me["apartment_number"] == apartment.number
+    assert me["parking_spots"] == [
+        {"id": str(spot.id), "code": spot.code, "vehicle_id": str(vehicle.id), "plate_number": "AA0067AA"},
+        {"id": str(spots[1].id), "code": spots[1].code, "vehicle_id": None, "plate_number": None},
+    ]
+    assert (await api.get("/api/v1/subscriptions", headers=bearer(tokens))).status_code == 404
 
-    me = await api.get("/api/v1/me", headers=bearer(tokens))
-    assert me.json()["has_active_subscription"] is True
+
+async def test_resident_puts_another_own_car_on_spot(api: AsyncClient, factory: Factory) -> None:
+    client = await factory.client()
+    first = await factory.vehicle(client)
+    spot = await factory.parking(client, first)
+    second = await factory.vehicle(client)
+    third = await factory.vehicle(client, "AA0068AA")
+    tokens = await login_client(api, client)
+    url = f"/api/v1/me/parking-spots/{spot.id}"
+
+    response = await api.put(url, headers=bearer(tokens), json={"vehicle_id": str(third.id)})
+    assert response.status_code == 200, response.text
+    by_id = {item["id"]: item for item in response.json()["parking_spots"]}
+    assert by_id[str(spot.id)]["vehicle_id"] == str(third.id)
+    assert by_id[str(spot.id)]["plate_number"] == "AA0068AA"
+    assert str(first.id) not in {item["vehicle_id"] for item in by_id.values()}
+
+    again = await api.put(url, headers=bearer(tokens), json={"vehicle_id": str(third.id)})
+    assert again.status_code == 200
+    busy = await api.put(url, headers=bearer(tokens), json={"vehicle_id": str(second.id)})
+    assert busy.status_code == 409
+    assert busy.json()["detail"] == "vehicle_already_on_spot"
+
+
+async def test_cannot_put_foreign_car_on_spot(api: AsyncClient, factory: Factory) -> None:
+    client = await factory.client()
+    await factory.parking(client)
+    stranger = await factory.client()
+    foreign = await factory.vehicle(stranger)
+    tokens = await login_client(api, client)
+
+    spot = (await api.get("/api/v1/me", headers=bearer(tokens))).json()["parking_spots"][0]
+    response = await api.put(
+        f"/api/v1/me/parking-spots/{spot['id']}", headers=bearer(tokens), json={"vehicle_id": str(foreign.id)}
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "vehicle_not_found"
+
+
+async def test_cannot_use_spot_of_another_apartment(api: AsyncClient, factory: Factory) -> None:
+    client = await factory.client()
+    vehicle = await factory.vehicle(client)
+    neighbour = await factory.client()
+    foreign_spot = await factory.parking(neighbour)
+    tokens = await login_client(api, client)
+
+    response = await api.put(
+        f"/api/v1/me/parking-spots/{foreign_spot.id}", headers=bearer(tokens), json={"vehicle_id": str(vehicle.id)}
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "spot_not_found"

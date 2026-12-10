@@ -1,18 +1,13 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-INSERT INTO tariffs (code, name, duration_days, price_cents) VALUES
-    ('month', 'Місячний абонемент', 30, 150000),
-    ('quarter', 'Квартальний абонемент', 90, 420000),
-    ('year', 'Річний абонемент', 365, 1500000);
-
 INSERT INTO parking_spots (code, zone, spot_type)
-SELECT format('A-%s', lpad(n::text, 2, '0')),
+SELECT format('A%s', n),
        'Рівень A',
        CASE WHEN n = 1 THEN 'disabled' WHEN n IN (2, 3) THEN 'ev' ELSE 'standard' END
 FROM generate_series(1, 20) AS n;
 
 INSERT INTO parking_spots (code, zone, spot_type)
-SELECT format('B-%s', lpad(n::text, 2, '0')),
+SELECT format('B%s', n),
        'Рівень B',
        CASE WHEN n IN (1, 2) THEN 'large' WHEN n = 10 THEN 'motorcycle' ELSE 'standard' END
 FROM generate_series(1, 10) AS n;
@@ -37,17 +32,6 @@ FROM (VALUES
     ('+380931112244', 'AI5555KO', 'Renault', 'Duster', 'Червоний')
 ) AS v (phone, plate_number, brand, model, color)
 JOIN clients c ON c.phone = v.phone;
-
-INSERT INTO subscriptions (client_id, tariff_id, parking_spot_id, starts_at, ends_at, status, price_cents, currency)
-SELECT c.id, t.id, ps.id, s.starts_at, s.starts_at + make_interval(days => t.duration_days), s.status, t.price_cents, t.currency
-FROM (VALUES
-    ('+380501112233', 'month', 'A-05', now() - interval '10 days', 'active'),
-    ('+380671234567', 'year', 'A-02', now() - interval '100 days', 'active'),
-    ('+380931112244', 'month', 'B-03', now() - interval '60 days', 'active')
-) AS s (phone, tariff_code, spot_code, starts_at, status)
-JOIN clients c ON c.phone = s.phone
-JOIN tariffs t ON t.code = s.tariff_code
-JOIN parking_spots ps ON ps.code = s.spot_code;
 
 INSERT INTO client_devices (client_id, device_uid, platform, model, os_version, app_version, last_seen_at)
 SELECT c.id, d.device_uid, 'ios', d.model, d.os_version, '0.1.0', now()

@@ -20,7 +20,8 @@ from app.models.clients import (
     Vehicle,
 )
 from app.plate_text import display_plate, plate_candidates
-from app.services.gates import GateController, client_has_active_subscription, open_safely, plate_blacklisted
+from app.services.gates import GateController, open_safely, plate_blacklisted
+from app.services.parking import client_is_resident, vehicle_on_spot
 from app.services.presence import PresenceSubject, adopt_passage, blocks_entry, can_leave, record_passage
 from app.services.push import PushNotice
 
@@ -213,6 +214,12 @@ async def _unclaimed_app_opening(
     )
 
 
+async def _has_parking_access(session: AsyncSession, holder: PlateHolder) -> bool:
+    if holder.is_guest:
+        return await client_is_resident(session, holder.client_id)
+    return holder.vehicle_id is not None and await vehicle_on_spot(session, holder.vehicle_id)
+
+
 async def _decide(
     session: AsyncSession,
     settings: Settings,
@@ -252,8 +259,8 @@ async def _decide(
         reason = "client_inactive"
     elif not leaving and listed:
         reason = "blacklisted"
-    elif not leaving and not await client_has_active_subscription(session, client.id):
-        reason = "no_active_subscription"
+    elif not leaving and app_opening is None and not await _has_parking_access(session, holder):
+        reason = "no_parking_spot"
     elif await blocks_entry(session, gate, subject, ignore_entry=app_opening):
         reason = "already_inside"
 

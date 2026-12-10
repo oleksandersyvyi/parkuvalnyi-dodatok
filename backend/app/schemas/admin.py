@@ -6,15 +6,13 @@ from decimal import Decimal
 from ipaddress import IPv4Address, IPv6Address
 from typing import Annotated, Any, Generic, Literal, TypeVar
 
-from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from app.schemas.common import Email, NewPassword, OrmModel, PersonName, Phone, PlateNumber, strip_text
 
 T = TypeVar("T")
 
 ClientStatus = Literal["pending", "active", "blocked"]
-SubscriptionStatus = Literal["active", "suspended", "cancelled"]
-SubscriptionState = Literal["active", "upcoming", "expired", "suspended", "cancelled"]
 SpotType = Literal["standard", "disabled", "ev", "motorcycle", "large"]
 GateDirection = Literal["entry", "exit", "both"]
 GateStatus = Literal["active", "maintenance", "disabled"]
@@ -43,16 +41,13 @@ def _upper_code(pattern: str) -> Callable[[str], str]:
 LoginEmail = Annotated[str, Field(min_length=3, max_length=254), AfterValidator(_normalize_login_email)]
 SpotCode = Annotated[str, AfterValidator(_upper_code(r"[A-Z0-9-]{1,16}"))]
 GateCode = Annotated[str, AfterValidator(_upper_code(r"[A-Z0-9_-]{1,32}"))]
-TariffCode = Annotated[str, Field(pattern=r"^[a-z0-9_]{2,32}$")]
-Currency = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 RoleCode = Annotated[str, Field(pattern=r"^[a-z_]{2,32}$")]
 Title = Annotated[str, Field(min_length=1, max_length=100), AfterValidator(strip_text)]
 FullName = Annotated[str, Field(min_length=1, max_length=150), AfterValidator(strip_text)]
 Latitude = Annotated[Decimal, Field(ge=-90, le=90, max_digits=9, decimal_places=6)]
 Longitude = Annotated[Decimal, Field(ge=-180, le=180, max_digits=9, decimal_places=6)]
 Radius = Annotated[int, Field(gt=0, le=10000)]
-DurationDays = Annotated[int, Field(gt=0, le=3660)]
-PriceCents = Annotated[int, Field(ge=0, le=100_000_000)]
+ApartmentNumber = Annotated[int, Field(ge=1, le=9999)]
 
 
 class Page(BaseModel, Generic[T]):
@@ -82,6 +77,7 @@ class AdminClientCreate(BaseModel):
     first_name: PersonName
     last_name: PersonName
     password: NewPassword | None = None
+    apartment_number: ApartmentNumber | None = None
 
 
 class AdminClientUpdate(BaseModel):
@@ -91,6 +87,7 @@ class AdminClientUpdate(BaseModel):
     last_name: PersonName | None = None
     status: ClientStatus | None = None
     password: NewPassword | None = None
+    apartment_number: ApartmentNumber | None = None
 
 
 class AdminClientOut(OrmModel):
@@ -106,6 +103,7 @@ class AdminClientOut(OrmModel):
     last_login_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    apartment_number: int | None = None
 
 
 class AdminVehicleCreate(BaseModel):
@@ -125,67 +123,34 @@ class AdminVehicleOut(OrmModel):
     created_at: datetime
 
 
-class AdminSubscriptionBase(OrmModel):
+class AdminParkingSpotRef(BaseModel):
     id: uuid.UUID
-    client_id: uuid.UUID
-    tariff_id: uuid.UUID | None
-    parking_spot_id: uuid.UUID | None
-    starts_at: datetime
-    ends_at: datetime
-    status: str
-    price_cents: int
-    currency: str
-    created_at: datetime
-    updated_at: datetime
-
-
-class AdminSubscriptionOut(AdminSubscriptionBase):
-    state: SubscriptionState
+    code: str
+    vehicle_id: uuid.UUID | None
+    plate_number: str | None
 
 
 class AdminClientDetail(AdminClientOut):
     vehicles: list[AdminVehicleOut]
-    subscriptions: list[AdminSubscriptionOut]
+    parking_spots: list[AdminParkingSpotRef]
 
 
-class AdminSubscriptionCreate(BaseModel):
-    client_id: uuid.UUID
-    tariff_id: uuid.UUID
-    parking_spot_id: uuid.UUID | None = None
-    starts_at: AwareDatetime | None = None
-
-
-class AdminSubscriptionUpdate(BaseModel):
-    status: SubscriptionStatus
-
-
-class TariffCreate(BaseModel):
-    code: TariffCode
-    name: Title
-    duration_days: DurationDays
-    price_cents: PriceCents
-    currency: Currency = "UAH"
-    is_active: bool = True
-
-
-class TariffUpdate(BaseModel):
-    name: Title | None = None
-    duration_days: DurationDays | None = None
-    price_cents: PriceCents | None = None
-    currency: Currency | None = None
-    is_active: bool | None = None
-
-
-class TariffOut(OrmModel):
+class AdminResidentOut(BaseModel):
     id: uuid.UUID
-    code: str
-    name: str
-    duration_days: int
-    price_cents: int
-    currency: str
-    is_active: bool
-    created_at: datetime
-    updated_at: datetime
+    first_name: str
+    last_name: str
+    status: str
+
+
+class AdminApartmentOut(BaseModel):
+    id: uuid.UUID
+    number: int
+    parking_spots: list[AdminParkingSpotRef]
+    residents: list[AdminResidentOut]
+
+
+class AdminApartmentSpotUpdate(BaseModel):
+    spot_id: uuid.UUID
 
 
 class SpotCreate(BaseModel):
@@ -207,6 +172,8 @@ class SpotOut(OrmModel):
     zone: str | None
     spot_type: str
     is_active: bool
+    apartment_id: uuid.UUID | None
+    vehicle_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
 

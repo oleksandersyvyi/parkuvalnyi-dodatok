@@ -8,7 +8,6 @@ import type {
   GuestPassInput,
   Presence,
   Profile,
-  Subscription,
   TokenPair,
   Vehicle,
   VehicleInput,
@@ -31,6 +30,8 @@ export const api = {
   registerPushToken: (pushToken: string) =>
     request<void>('/api/v1/me/push-token', { method: 'PUT', body: { push_token: pushToken } }),
   removePushToken: () => request<void>('/api/v1/me/push-token', { method: 'DELETE' }),
+  setParkingVehicle: (spotId: string, vehicleId: string) =>
+    request<Profile>(`/api/v1/me/parking-spots/${spotId}`, { method: 'PUT', body: { vehicle_id: vehicleId } }),
   gates: () => request<Gate[]>('/api/v1/gates'),
   openGate: (gateId: string, idempotencyKey: string, input: GateOpenInput) =>
     request<GateRequest>(`/api/v1/gates/${gateId}/open`, {
@@ -47,5 +48,4 @@ export const api = {
   guestPasses: () => request<GuestPass[]>('/api/v1/guest-passes'),
   addGuestPass: (input: GuestPassInput) => request<GuestPass>('/api/v1/guest-passes', { method: 'POST', body: input }),
   cancelGuestPass: (passId: string) => request<void>(`/api/v1/guest-passes/${passId}`, { method: 'DELETE' }),
-  subscriptions: () => request<Subscription[]>('/api/v1/subscriptions'),
 };

@@ -11,8 +11,9 @@ from app.api.client.deps import CurrentClientDep
 from app.api.deps import ClientsDb, SettingsDep
 from app.config import Settings
 from app.errors import ApiError, conflict, not_found, violated_constraint
-from app.models.clients import GuestPass, ParkingPresence, Vehicle
+from app.models.clients import GuestPass, ParkingPresence
 from app.schemas.client import GuestPassCreate, GuestPassOut, GuestPassState, PresenceOut
+from app.services.parking import client_parking
 from app.services.plates import local_today
 
 router = APIRouter(tags=["client-guests"])
@@ -69,12 +70,7 @@ async def create_guest_pass(
     if not today <= payload.valid_on <= today + timedelta(days=settings.guest_pass_max_days_ahead):
         raise ApiError(422, "guest_date_out_of_range")
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"guest-pass:{current.client.id}", 0))))
-    registered = (
-        select(Vehicle.id)
-        .where(Vehicle.client_id == current.client.id, Vehicle.plate_number == payload.plate_number)
-        .exists()
-    )
-    if await db.scalar(select(registered)):
+    if payload.plate_number in (await client_parking(db, current.client.id)).plate_numbers:
         await db.rollback()
         raise conflict("plate_registered")
     active = await db.scalar(

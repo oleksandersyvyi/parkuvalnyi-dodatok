@@ -3,9 +3,20 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-nat
 
 import { ApiError } from '@/api/client';
 import { api } from '@/api/endpoints';
-import type { Vehicle } from '@/api/types';
+import type { ParkingSpot, Vehicle } from '@/api/types';
+import { useAuth } from '@/auth/AuthContext';
 import { Screen } from '@/components/Screen';
-import { Button, Card, EmptyState, ErrorBanner, Plate, SectionTitle, TextButton, TextField } from '@/components/ui';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  Plate,
+  SectionTitle,
+  StatusText,
+  TextButton,
+  TextField,
+} from '@/components/ui';
 import { confirmAction } from '@/confirm';
 import { formatPlate } from '@/format';
 import { errorMessage } from '@/messages';
@@ -18,6 +29,7 @@ function vehicleDescription(vehicle: Vehicle): string {
 }
 
 export default function VehiclesScreen() {
+  const { profile, reloadProfile } = useAuth();
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [plate, setPlate] = useState('');
@@ -27,6 +39,8 @@ export default function VehiclesScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [parkingId, setParkingId] = useState<string | null>(null);
+  const spots = profile?.parking_spots ?? [];
 
   const load = useCallback(async () => {
     try {
@@ -39,7 +53,34 @@ export default function VehiclesScreen() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void reloadProfile();
+  }, [load, reloadProfile]);
+
+  const park = async (vehicle: Vehicle, spot: ParkingSpot) => {
+    if (parkingId) {
+      return;
+    }
+    if (spot.plate_number) {
+      const confirmed = await confirmAction(
+        `Поставити на ${spot.code}?`,
+        `${formatPlate(spot.plate_number)} звільнить паркомісце, і камера перестане його пропускати`,
+        'Поставити',
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+    setParkingId(`${vehicle.id}:${spot.id}`);
+    try {
+      await api.setParkingVehicle(spot.id, vehicle.id);
+      await Promise.all([reloadProfile(), load()]);
+    } catch (error) {
+      setLoadError(errorMessage(error));
+      void reloadProfile();
+    } finally {
+      setParkingId(null);
+    }
+  };
 
   const remove = async (vehicle: Vehicle) => {
     const confirmed = await confirmAction(
@@ -53,7 +94,7 @@ export default function VehiclesScreen() {
     setDeletingId(vehicle.id);
     try {
       await api.deleteVehicle(vehicle.id);
-      await load();
+      await Promise.all([load(), reloadProfile()]);
     } catch (error) {
       setLoadError(errorMessage(error));
     } finally {
@@ -79,7 +120,7 @@ export default function VehiclesScreen() {
       setPlate('');
       setBrand('');
       setModel('');
-      await load();
+      await Promise.all([load(), reloadProfile()]);
     } catch (error) {
       if (error instanceof ApiError && PLATE_ERROR_CODES.has(error.code)) {
         setPlateError(
@@ -112,7 +153,7 @@ export default function VehiclesScreen() {
         ) : null}
 
         {vehicles !== null && vehicles.length === 0 ? (
-          <EmptyState title="Авто ще не додано" text="Додайте номер, і камера впізнаватиме вас на в’їзді." />
+          <EmptyState title="Авто ще не додано" text="Камера пропускає авто, що стоять на паркомісцях вашої квартири." />
         ) : null}
 
         {vehicles !== null && vehicles.length > 0 ? (
@@ -120,22 +161,42 @@ export default function VehiclesScreen() {
             {vehicles.map((vehicle, index) => {
               const description = vehicleDescription(vehicle);
               const deleting = deletingId === vehicle.id;
+              const plateLabel = formatPlate(vehicle.plate_number);
+              const ownSpot = spots.find((spot) => spot.vehicle_id === vehicle.id) ?? null;
               return (
                 <View
                   key={vehicle.id}
                   style={[styles.vehicleRow, index < vehicles.length - 1 && styles.divider]}
                 >
                   <View style={styles.vehicleInfo}>
-                    <Plate plate={formatPlate(vehicle.plate_number)} />
+                    <Plate plate={plateLabel} />
                     {description ? (
                       <Text style={styles.vehicleMeta} numberOfLines={1}>
                         {description}
                       </Text>
                     ) : null}
+                    {ownSpot ? <StatusText label={`На паркомісці ${ownSpot.code}`} tone="success" /> : null}
+                    {!ownSpot && spots.length > 0 ? (
+                      <View style={styles.parkAction}>
+                        {spots.map((spot) => (
+                          <TextButton
+                            key={spot.id}
+                            label={`Поставити на ${spot.code}`}
+                            accessibilityLabel={
+                              spot.plate_number
+                                ? `Поставити ${plateLabel} на паркомісце ${spot.code} замість ${formatPlate(spot.plate_number)}`
+                                : `Поставити ${plateLabel} на паркомісце ${spot.code}`
+                            }
+                            loading={parkingId === `${vehicle.id}:${spot.id}`}
+                            onPress={() => void park(vehicle, spot)}
+                          />
+                        ))}
+                      </View>
+                    ) : null}
                   </View>
                   <TextButton
                     label="Видалити"
-                    accessibilityLabel={`Видалити ${formatPlate(vehicle.plate_number)}`}
+                    accessibilityLabel={`Видалити ${plateLabel}`}
                     tone="danger"
                     loading={deleting}
                     onPress={() => void remove(vehicle)}
@@ -221,6 +282,13 @@ const styles = StyleSheet.create({
   vehicleMeta: {
     ...type.caption,
     color: colors.textMuted,
+  },
+  parkAction: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: space.lg,
+    alignItems: 'flex-start',
+    marginVertical: -space.sm,
   },
   form: {
     padding: space.lg,

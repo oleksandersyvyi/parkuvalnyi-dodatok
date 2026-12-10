@@ -4,22 +4,29 @@ import type {
   GateDirection,
   GateRequestStatus,
   GuestPassState,
+  ParkingSpot,
   Presence,
-  SubscriptionState,
 } from '@/api/types';
 import { formatPlate, formatSince } from '@/format';
+
+export const noApartmentMessage = 'Акаунт не прив’язаний до квартири';
+
+export const noParkingSpotMessage = 'За квартирою ще не закріплено паркомісця';
 
 const errorMessages: Record<string, string> = {
   invalid_credentials: 'Невірний телефон або пароль',
   account_locked: 'Забагато невдалих спроб. Спробуйте через 15 хвилин',
-  account_inactive: 'Акаунт неактивний. Зверніться до адміністратора паркінгу',
+  account_inactive: 'Акаунт неактивний. Зверніться до адміністратора будинку',
   network_error: 'Немає зв’язку з сервером. Перевірте інтернет',
   validation_error: 'Перевірте введені дані',
   invalid_current_password: 'Поточний пароль невірний',
   plate_taken: 'Авто з таким номером уже зареєстроване',
   vehicle_limit_reached: 'Можна додати не більше 5 авто',
   vehicle_not_found: 'Авто не знайдено',
-  plate_registered: 'Це номер вашого авто, перепустка не потрібна',
+  plate_registered: 'Це авто вже стоїть на паркомісці вашої квартири, перепустка не потрібна',
+  vehicle_already_on_spot: 'Це авто вже стоїть на іншому паркомісці квартири',
+  spot_not_found: 'Паркомісця вже змінилися. Оновіть екран',
+  no_parking_spot: noParkingSpotMessage,
   guest_pass_exists: 'Перепустка на цей день уже є',
   guest_pass_limit_reached: 'Можна мати не більше 5 активних перепусток',
   guest_date_out_of_range: 'Оберіть дату від сьогодні до 30 днів наперед',
@@ -33,7 +40,7 @@ const errorMessages: Record<string, string> = {
 };
 
 export const denialMessages: Record<DenialReason, string> = {
-  no_active_subscription: 'Немає активного абонемента',
+  no_parking_spot: 'Авто не закріплене за паркомісцем квартири',
   gate_unavailable: 'Ворота на обслуговуванні',
   rate_limited: 'Ворота вже відкриваються',
   client_inactive: 'Акаунт неактивний',
@@ -58,14 +65,6 @@ export const locatingMessage = 'Визначаю місцезнаходженн�
 
 export const guestLabel = 'Гість';
 
-export const subscriptionStateLabels: Record<SubscriptionState, string> = {
-  active: 'Діє',
-  upcoming: 'Ще не почався',
-  expired: 'Завершився',
-  suspended: 'Призупинено',
-  cancelled: 'Скасовано',
-};
-
 export const guestPassStateLabels: Record<GuestPassState, string> = {
   active: 'Діє',
   upcoming: 'Запланована',
@@ -81,6 +80,15 @@ export const directionLabels: Record<GateDirection, string> = {
 
 export function guestEntryLabel(plate: string | null | undefined): string {
   return plate ? `${guestLabel} ${formatPlate(plate)}` : guestLabel;
+}
+
+export function spotVehicleLabel(spot: ParkingSpot): string {
+  return spot.vehicle_id && spot.plate_number ? formatPlate(spot.plate_number) : 'вільне';
+}
+
+export function spotsLabel(spots: ParkingSpot[]): string {
+  const list = spots.map((spot) => `${spot.code} · ${spotVehicleLabel(spot)}`).join(', ');
+  return `${spots.length === 1 ? 'Місце' : 'Місця'} ${list}`;
 }
 
 export function presenceLabel(item: Presence): string {

@@ -33,8 +33,20 @@ class ClientProfile(OrmModel):
     created_at: datetime
 
 
-class ClientProfileWithAccess(ClientProfile):
-    has_active_subscription: bool
+class ParkingSpotOut(BaseModel):
+    id: uuid.UUID
+    code: str
+    vehicle_id: uuid.UUID | None
+    plate_number: str | None
+
+
+class ClientProfileWithParking(ClientProfile):
+    apartment_number: int | None
+    parking_spots: list[ParkingSpotOut]
+
+
+class ParkingVehicleUpdate(BaseModel):
+    vehicle_id: uuid.UUID
 
 
 class ClientProfileUpdate(BaseModel):
@@ -62,21 +74,6 @@ class VehicleOut(OrmModel):
     model: str | None
     color: str | None
     created_at: datetime
-
-
-SubscriptionState = Literal["active", "upcoming", "expired", "suspended", "cancelled"]
-
-
-class SubscriptionOut(BaseModel):
-    id: uuid.UUID
-    tariff_name: str | None
-    parking_spot_code: str | None
-    starts_at: datetime
-    ends_at: datetime
-    status: str
-    state: SubscriptionState
-    price_cents: int
-    currency: str
 
 
 class GateOut(OrmModel):

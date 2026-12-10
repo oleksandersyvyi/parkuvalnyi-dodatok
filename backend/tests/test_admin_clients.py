@@ -73,18 +73,26 @@ async def test_list_search_and_filter(api: AsyncClient, factory: Factory) -> Non
     assert wildcard.json()["total"] == 0
 
 
-async def test_client_detail_includes_vehicles_and_subscriptions(api: AsyncClient, factory: Factory) -> None:
+async def test_client_detail_includes_vehicles_apartment_and_spot(api: AsyncClient, factory: Factory) -> None:
     _, headers = await admin_headers(api, factory, role="operator")
     client = await factory.client()
     vehicle = await factory.vehicle(client)
-    subscription = await factory.subscription(client)
+    spot = await factory.parking(client, vehicle)
+    apartment = await factory.apartment_of(client)
 
     response = await api.get(f"{ADMIN_API}/clients/{client.id}", headers=headers)
     assert response.status_code == 200, response.text
     body = response.json()
     assert [item["id"] for item in body["vehicles"]] == [str(vehicle.id)]
-    assert body["subscriptions"][0]["id"] == str(subscription.id)
-    assert body["subscriptions"][0]["state"] == "active"
+    assert body["apartment_number"] == apartment.number
+    assert len(body["parking_spots"]) == 2
+    assert body["parking_spots"][0] == {
+        "id": str(spot.id),
+        "code": spot.code,
+        "vehicle_id": str(vehicle.id),
+        "plate_number": vehicle.plate_number,
+    }
+    assert body["parking_spots"][1]["vehicle_id"] is None
 
     missing = await api.get(f"{ADMIN_API}/clients/00000000-0000-0000-0000-000000000000", headers=headers)
     assert missing.status_code == 404
@@ -180,7 +188,11 @@ async def test_delete_client(api: AsyncClient, factory: Factory) -> None:
     assert (await api.get(f"{ADMIN_API}/clients/{fresh.id}", headers=headers)).status_code == 404
 
     with_history = await factory.client()
-    await factory.subscription(with_history)
+    await factory.parking(with_history, await factory.vehicle(with_history))
+    gate = await factory.gate(with_location=False)
+    tokens = await login_client(api, with_history)
+    opened = await api.post(f"/api/v1/gates/{gate.id}/open", headers=bearer(tokens))
+    assert opened.json()["status"] == "opened", opened.text
     blocked = await api.delete(f"{ADMIN_API}/clients/{with_history.id}", headers=headers)
     assert blocked.status_code == 409
     assert blocked.json()["detail"] == "client_has_history"

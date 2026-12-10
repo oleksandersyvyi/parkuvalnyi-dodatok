@@ -21,7 +21,8 @@ async def test_login_returns_tokens_and_profile_works(api: AsyncClient, factory:
     body = response.json()
     assert body["id"] == str(client.id)
     assert body["phone"] == client.phone
-    assert body["has_active_subscription"] is False
+    assert body["apartment_number"] is None
+    assert body["parking_spots"] == []
 
 
 async def test_login_accepts_local_phone_format(api: AsyncClient, factory: Factory) -> None:

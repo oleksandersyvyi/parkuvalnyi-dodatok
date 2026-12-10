@@ -114,7 +114,7 @@ async def test_list_admins_and_roles(api: AsyncClient, factory: Factory) -> None
     assert roles.status_code == 200
     by_code = {role["code"]: role for role in roles.json()}
     assert set(by_code) >= {"superadmin", "manager", "operator"}
-    assert len(by_code["superadmin"]["permissions"]) == 21
+    assert len(by_code["superadmin"]["permissions"]) == 19
     assert "clients.write" not in by_code["operator"]["permissions"]
 
 

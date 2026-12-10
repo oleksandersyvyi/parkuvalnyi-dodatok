@@ -11,7 +11,7 @@ GATE_EVENTS_TIMEOUT_SECONDS = 3.0
 REASON_TEXTS = {
     None: "Ворота відкрито",
     "unknown_plate": "Номера немає в базі",
-    "no_active_subscription": "Немає активного абонемента",
+    "no_parking_spot": "Авто не закріплене за паркомісцем квартири",
     "client_inactive": "Клієнт заблокований",
     "blacklisted": "Номер у чорному списку",
     "already_inside": "Авто вже на парковці",

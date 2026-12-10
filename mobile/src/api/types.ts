@@ -21,7 +21,15 @@ export type Profile = {
   last_name: string;
   status: string;
   created_at: string;
-  has_active_subscription: boolean;
+  apartment_number: number | null;
+  parking_spots: ParkingSpot[];
+};
+
+export type ParkingSpot = {
+  id: string;
+  code: string;
+  vehicle_id: string | null;
+  plate_number: string | null;
 };
 
 export type Vehicle = {
@@ -37,20 +45,6 @@ export type VehicleInput = {
   plate_number: string;
   brand?: string;
   model?: string;
-};
-
-export type SubscriptionState = 'active' | 'upcoming' | 'expired' | 'suspended' | 'cancelled';
-
-export type Subscription = {
-  id: string;
-  tariff_name: string | null;
-  parking_spot_code: string | null;
-  starts_at: string;
-  ends_at: string;
-  status: string;
-  state: SubscriptionState;
-  price_cents: number;
-  currency: string;
 };
 
 export type GateDirection = 'entry' | 'exit' | 'both';
@@ -71,7 +65,7 @@ export type GateRequestStatus = 'pending' | 'sent' | 'opened' | 'denied' | 'fail
 
 export type DenialReason =
   | 'client_inactive'
-  | 'no_active_subscription'
+  | 'no_parking_spot'
   | 'gate_unavailable'
   | 'out_of_range'
   | 'location_required'

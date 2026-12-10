@@ -7,8 +7,8 @@ from sqlalchemy import select
 from app.api.admin.common import apply_changes, changes_from, commit_or_conflict, get_or_404
 from app.api.admin.deps import AuditorDep, CurrentAdmin, require_permission
 from app.api.deps import AdminClientsDb
-from app.errors import ApiError
-from app.models.clients import Gate, ParkingSpot, Tariff
+from app.errors import ApiError, conflict, not_found
+from app.models.clients import Gate, ParkingSpot
 from app.schemas.admin import (
     AdminGateOut,
     GateCreate,
@@ -16,63 +16,20 @@ from app.schemas.admin import (
     SpotCreate,
     SpotOut,
     SpotUpdate,
-    TariffCreate,
-    TariffOut,
-    TariffUpdate,
 )
+from app.services.parking import spot_order
 
 router = APIRouter(tags=["admin-catalog"])
 
-TariffsReader = Annotated[CurrentAdmin, require_permission("tariffs.read")]
-TariffsWriter = Annotated[CurrentAdmin, require_permission("tariffs.write")]
 SpotsReader = Annotated[CurrentAdmin, require_permission("spots.read")]
 SpotsWriter = Annotated[CurrentAdmin, require_permission("spots.write")]
 GatesReader = Annotated[CurrentAdmin, require_permission("gates.read")]
 GatesWriter = Annotated[CurrentAdmin, require_permission("gates.write")]
 
 
-@router.get("/tariffs", response_model=list[TariffOut])
-async def list_tariffs(current: TariffsReader, db: AdminClientsDb) -> list[Tariff]:
-    return list(await db.scalars(select(Tariff).order_by(Tariff.duration_days, Tariff.code)))
-
-
-@router.post("/tariffs", response_model=TariffOut, status_code=status.HTTP_201_CREATED)
-async def create_tariff(payload: TariffCreate, current: TariffsWriter, db: AdminClientsDb, audit: AuditorDep) -> Tariff:
-    tariff = Tariff(**payload.model_dump())
-    db.add(tariff)
-    await commit_or_conflict(db, {"tariffs_code_key": "code_taken"})
-    await audit("tariff.create", "clients", "tariff", tariff.id, payload.model_dump())
-    return tariff
-
-
-@router.patch("/tariffs/{tariff_id}", response_model=TariffOut)
-async def update_tariff(
-    tariff_id: uuid.UUID,
-    payload: TariffUpdate,
-    current: TariffsWriter,
-    db: AdminClientsDb,
-    audit: AuditorDep,
-) -> Tariff:
-    tariff = await get_or_404(db, Tariff, tariff_id, "tariff_not_found")
-    changes = apply_changes(tariff, changes_from(payload.model_dump(exclude_unset=True)))
-    if changes:
-        await commit_or_conflict(db, {})
-        await audit("tariff.update", "clients", "tariff", tariff.id, changes)
-    return tariff
-
-
-@router.delete("/tariffs/{tariff_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_tariff(tariff_id: uuid.UUID, current: TariffsWriter, db: AdminClientsDb, audit: AuditorDep) -> None:
-    tariff = await get_or_404(db, Tariff, tariff_id, "tariff_not_found")
-    code = tariff.code
-    await db.delete(tariff)
-    await commit_or_conflict(db, {}, fallback="tariff_in_use")
-    await audit("tariff.delete", "clients", "tariff", tariff_id, {"code": code})
-
-
 @router.get("/parking-spots", response_model=list[SpotOut])
 async def list_spots(current: SpotsReader, db: AdminClientsDb) -> list[ParkingSpot]:
-    return list(await db.scalars(select(ParkingSpot).order_by(ParkingSpot.code)))
+    return list(await db.scalars(select(ParkingSpot).order_by(*spot_order())))
 
 
 @router.post("/parking-spots", response_model=SpotOut, status_code=status.HTTP_201_CREATED)
@@ -92,8 +49,13 @@ async def update_spot(
     db: AdminClientsDb,
     audit: AuditorDep,
 ) -> ParkingSpot:
-    spot = await get_or_404(db, ParkingSpot, spot_id, "spot_not_found")
-    changes = apply_changes(spot, changes_from(payload.model_dump(exclude_unset=True), nullable={"zone"}))
+    spot = await db.scalar(select(ParkingSpot).where(ParkingSpot.id == spot_id).with_for_update())
+    if spot is None:
+        raise not_found("spot_not_found")
+    fields = payload.model_dump(exclude_unset=True)
+    if fields.get("is_active") is False and spot.apartment_id is not None:
+        raise conflict("spot_assigned")
+    changes = apply_changes(spot, changes_from(fields, nullable={"zone"}))
     if changes:
         await commit_or_conflict(db, {})
         await audit("parking_spot.update", "clients", "parking_spot", spot.id, changes)
@@ -102,7 +64,11 @@ async def update_spot(
 
 @router.delete("/parking-spots/{spot_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_spot(spot_id: uuid.UUID, current: SpotsWriter, db: AdminClientsDb, audit: AuditorDep) -> None:
-    spot = await get_or_404(db, ParkingSpot, spot_id, "spot_not_found")
+    spot = await db.scalar(select(ParkingSpot).where(ParkingSpot.id == spot_id).with_for_update())
+    if spot is None:
+        raise not_found("spot_not_found")
+    if spot.apartment_id is not None:
+        raise conflict("spot_assigned")
     code = spot.code
     await db.delete(spot)
     await commit_or_conflict(db, {}, fallback="spot_in_use")

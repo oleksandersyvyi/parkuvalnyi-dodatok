@@ -2,7 +2,6 @@ import random
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -10,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -18,8 +17,9 @@ from app.config import BACKEND_DIR, get_settings
 from app.db import get_admin_clients_session, get_admins_session, get_clients_session, get_devices_session
 from app.main import create_app
 from app.models.admins import Admin, Role
-from app.models.clients import Client, Gate, GateDevice, ParkingSpot, Subscription, Tariff, Vehicle
+from app.models.clients import Apartment, Client, Gate, GateDevice, ParkingSpot, Vehicle
 from app.security import hash_password, hash_token
+from app.services.parking import spot_order
 from app.services.push import PushMessage
 
 DEFAULT_PASSWORD = "Passw0rd!test"
@@ -195,46 +195,65 @@ class Factory:
         )
         return device, api_key
 
-    async def tariff(self, *, duration_days: int = 30, price_cents: int = 100000) -> Tariff:
+    async def apartment(self) -> Apartment:
+        session = await self._clients()
+        number = await session.scalar(select(func.coalesce(func.max(Apartment.number), 0) + 1))
+        return await self._save(session, Apartment(number=number))
+
+    async def spot(
+        self, *, apartment: Apartment | None = None, spot_type: str = "standard", is_active: bool = True
+    ) -> ParkingSpot:
         session = await self._clients()
         return await self._save(
             session,
-            Tariff(
-                code=random_code("t").lower(),
-                name="Тестовий тариф",
-                duration_days=duration_days,
-                price_cents=price_cents,
+            ParkingSpot(
+                code=random_code("T-"),
+                spot_type=spot_type,
+                is_active=is_active,
+                apartment_id=apartment.id if apartment else None,
             ),
         )
 
-    async def spot(self) -> ParkingSpot:
+    async def link(self, client: Client, apartment: Apartment | None) -> Client:
         session = await self._clients()
-        return await self._save(session, ParkingSpot(code=random_code("T-")))
+        client.apartment_id = apartment.id if apartment else None
+        await session.commit()
+        await session.refresh(client)
+        return client
 
-    async def subscription(
-        self,
-        client: Client,
-        *,
-        starts_at: datetime | None = None,
-        ends_at: datetime | None = None,
-        status: str = "active",
-        spot: ParkingSpot | None = None,
-        tariff: Tariff | None = None,
-    ) -> Subscription:
+    async def apartment_of(self, client: Client) -> Apartment:
         session = await self._clients()
-        start = starts_at or datetime.now(UTC) - timedelta(days=1)
-        return await self._save(
-            session,
-            Subscription(
-                client_id=client.id,
-                tariff_id=tariff.id if tariff else None,
-                parking_spot_id=spot.id if spot else None,
-                starts_at=start,
-                ends_at=ends_at or start + timedelta(days=30),
-                status=status,
-                price_cents=100000,
-            ),
+        apartment = await session.get(Apartment, client.apartment_id)
+        assert apartment is not None
+        return apartment
+
+    async def spots_of(self, apartment: Apartment) -> list[ParkingSpot]:
+        session = await self._clients()
+        spots = list(
+            await session.scalars(
+                select(ParkingSpot).where(ParkingSpot.apartment_id == apartment.id).order_by(*spot_order())
+            )
         )
+        for spot in spots:
+            await session.refresh(spot)
+        return spots
+
+    async def parking(self, client: Client, vehicle: Vehicle | None = None) -> ParkingSpot:
+        session = await self._clients()
+        apartment = await self.apartment()
+        for _ in range(2):
+            await self.spot(apartment=apartment)
+        client.apartment_id = apartment.id
+        await session.commit()
+        await session.refresh(client)
+        spots = await self.spots_of(apartment)
+        if vehicle is None:
+            return spots[0]
+        if all(spot.vehicle_id != vehicle.id for spot in spots):
+            await session.execute(update(ParkingSpot).where(ParkingSpot.id == spots[0].id).values(vehicle_id=vehicle.id))
+            await session.commit()
+            spots = await self.spots_of(apartment)
+        return next(spot for spot in spots if spot.vehicle_id == vehicle.id)
 
     async def admin(
         self,

@@ -6,54 +6,6 @@ from tests.admin_utils import ADMIN_API, admin_headers, audit_entries
 from tests.conftest import DbHandles, Factory, bearer, login_client
 
 
-async def test_tariff_crud(api: AsyncClient, factory: Factory, db: DbHandles) -> None:
-    _, headers = await admin_headers(api, factory, role="manager")
-    created = await api.post(
-        f"{ADMIN_API}/tariffs",
-        headers=headers,
-        json={"code": "weekly_test", "name": "Тижневий", "duration_days": 7, "price_cents": 50000},
-    )
-    assert created.status_code == 201, created.text
-    tariff = created.json()
-    assert tariff["currency"] == "UAH"
-
-    duplicate = await api.post(
-        f"{ADMIN_API}/tariffs",
-        headers=headers,
-        json={"code": "weekly_test", "name": "Дубль", "duration_days": 7, "price_cents": 1},
-    )
-    assert duplicate.status_code == 409
-    assert duplicate.json()["detail"] == "code_taken"
-
-    invalid = await api.post(
-        f"{ADMIN_API}/tariffs",
-        headers=headers,
-        json={"code": "Bad Code", "name": "X", "duration_days": 0, "price_cents": -1},
-    )
-    assert invalid.status_code == 422
-
-    updated = await api.patch(f"{ADMIN_API}/tariffs/{tariff['id']}", headers=headers, json={"price_cents": 55000})
-    assert updated.status_code == 200
-    assert updated.json()["price_cents"] == 55000
-    entries = await audit_entries(db, action="tariff.update", entity_id=tariff["id"])
-    assert entries[0].details == {"price_cents": 55000}
-
-    listed = await api.get(f"{ADMIN_API}/tariffs", headers=headers)
-    assert tariff["id"] in {item["id"] for item in listed.json()}
-
-    assert (await api.delete(f"{ADMIN_API}/tariffs/{tariff['id']}", headers=headers)).status_code == 204
-
-
-async def test_tariff_in_use_cannot_be_deleted(api: AsyncClient, factory: Factory) -> None:
-    _, headers = await admin_headers(api, factory)
-    client = await factory.client()
-    tariff = await factory.tariff()
-    await factory.subscription(client, tariff=tariff)
-    response = await api.delete(f"{ADMIN_API}/tariffs/{tariff.id}", headers=headers)
-    assert response.status_code == 409
-    assert response.json()["detail"] == "tariff_in_use"
-
-
 async def test_spot_crud(api: AsyncClient, factory: Factory) -> None:
     _, headers = await admin_headers(api, factory, role="manager")
     created = await api.post(
@@ -77,11 +29,15 @@ async def test_spot_crud(api: AsyncClient, factory: Factory) -> None:
     assert updated.json()["zone"] is None
     assert updated.json()["spot_type"] == "standard"
 
-    in_use = await factory.spot()
-    await factory.subscription(await factory.client(), spot=in_use)
-    blocked = await api.delete(f"{ADMIN_API}/parking-spots/{in_use.id}", headers=headers)
+    assigned = await factory.parking(await factory.client())
+    blocked = await api.delete(f"{ADMIN_API}/parking-spots/{assigned.id}", headers=headers)
     assert blocked.status_code == 409
-    assert blocked.json()["detail"] == "spot_in_use"
+    assert blocked.json()["detail"] == "spot_assigned"
+    deactivated = await api.patch(f"{ADMIN_API}/parking-spots/{assigned.id}", headers=headers, json={"is_active": False})
+    assert deactivated.status_code == 409
+    assert deactivated.json()["detail"] == "spot_assigned"
+    renamed = await api.patch(f"{ADMIN_API}/parking-spots/{assigned.id}", headers=headers, json={"zone": "Підземний"})
+    assert renamed.status_code == 200, renamed.text
 
     assert (await api.delete(f"{ADMIN_API}/parking-spots/{spot['id']}", headers=headers)).status_code == 204
 
@@ -132,7 +88,7 @@ async def test_gate_with_requests_cannot_be_deleted_and_requests_are_listed(
 ) -> None:
     _, headers = await admin_headers(api, factory, role="superadmin")
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client, await factory.vehicle(client))
     gate = await factory.gate()
     tokens = await login_client(api, client)
     opened = await api.post(f"/api/v1/gates/{gate.id}/open", headers=bearer(tokens))

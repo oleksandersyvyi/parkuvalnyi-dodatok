@@ -9,7 +9,15 @@ from httpx import AsyncClient
 from sqlalchemy import select, text
 
 from app.config import get_settings
-from app.models.clients import Client, Gate, GateOpenRequest, ParkingPresence, PlateBlacklistEntry, PlateRecognition
+from app.models.clients import (
+    Client,
+    Gate,
+    GateOpenRequest,
+    ParkingPresence,
+    PlateBlacklistEntry,
+    PlateRecognition,
+    Vehicle,
+)
 from app.plate_text import display_plate
 from app.services.gates import distance_m
 from app.services.push import ExpoPushSender, PushMessage
@@ -25,11 +33,22 @@ def tune(app: FastAPI, **changes: Any) -> None:
     app.dependency_overrides[get_settings] = lambda: updated
 
 
-async def ready_client(api: AsyncClient, factory: Factory, **login: Any) -> tuple[Client, dict[str, str]]:
+async def ready_client(
+    api: AsyncClient, factory: Factory, *, car: bool = False, **login: Any
+) -> tuple[Client, dict[str, str]]:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client, await factory.vehicle(client) if car else None)
     tokens = await login_client(api, client, **login)
     return client, bearer(tokens)
+
+
+async def put_on_spot_of(api: AsyncClient, headers: dict[str, str], current: Vehicle, replacement: Vehicle) -> None:
+    spots = (await api.get("/api/v1/me", headers=headers)).json()["parking_spots"]
+    spot_id = next(spot["id"] for spot in spots if spot["vehicle_id"] == str(current.id))
+    moved = await api.put(
+        f"/api/v1/me/parking-spots/{spot_id}", headers=headers, json={"vehicle_id": str(replacement.id)}
+    )
+    assert moved.status_code == 200, moved.text
 
 
 async def open_by_app(api: AsyncClient, headers: dict[str, str], gate: Gate, **body: Any) -> dict[str, Any]:
@@ -102,7 +121,7 @@ def test_distance_is_haversine() -> None:
 
 async def test_geofence_requires_location_and_distance(app: FastAPI, api: AsyncClient, factory: Factory) -> None:
     tune(app, gate_geofence_enabled=True, gate_open_cooldown_seconds=0)
-    _, headers = await ready_client(api, factory)
+    _, headers = await ready_client(api, factory, car=True)
     gate = await factory.gate()
     gates = (await api.get("/api/v1/gates", headers=headers)).json()
     assert next(item for item in gates if item["id"] == str(gate.id))["requires_location"] is True
@@ -137,7 +156,7 @@ async def test_geofence_requires_location_and_distance(app: FastAPI, api: AsyncC
 
 async def test_geofence_accuracy_slack_is_capped(app: FastAPI, api: AsyncClient, factory: Factory) -> None:
     tune(app, gate_geofence_enabled=True, gate_open_cooldown_seconds=0, gate_location_accuracy_cap_m=100)
-    _, headers = await ready_client(api, factory)
+    _, headers = await ready_client(api, factory, car=True)
     gate = await factory.gate()
     within_slack = await open_by_app(
         api, headers, gate, latitude="50.451000", longitude="30.520000", location_accuracy_m=80, location_captured_at=now_iso()
@@ -151,7 +170,7 @@ async def test_geofence_accuracy_slack_is_capped(app: FastAPI, api: AsyncClient,
 
 async def test_geofence_ignored_for_gates_without_coordinates(app: FastAPI, api: AsyncClient, factory: Factory) -> None:
     tune(app, gate_geofence_enabled=True)
-    _, headers = await ready_client(api, factory)
+    _, headers = await ready_client(api, factory, car=True)
     gate = await factory.gate(with_location=False)
     gates = (await api.get("/api/v1/gates", headers=headers)).json()
     assert next(item for item in gates if item["id"] == str(gate.id))["requires_location"] is False
@@ -159,7 +178,7 @@ async def test_geofence_ignored_for_gates_without_coordinates(app: FastAPI, api:
 
 
 async def test_geofence_disabled_skips_location(api: AsyncClient, factory: Factory) -> None:
-    _, headers = await ready_client(api, factory)
+    _, headers = await ready_client(api, factory, car=True)
     gate = await factory.gate()
     gates = (await api.get("/api/v1/gates", headers=headers)).json()
     assert next(item for item in gates if item["id"] == str(gate.id))["requires_location"] is False
@@ -170,12 +189,15 @@ async def test_app_open_denied_for_blacklisted_vehicle(api: AsyncClient, factory
     client, headers = await ready_client(api, factory)
     gate = await factory.gate()
     listed = await factory.vehicle(client)
+    await factory.vehicle(client)
     clean = await factory.vehicle(client)
     await blacklist(db, listed.plate_number)
 
     assert (await open_by_app(api, headers, gate, vehicle_id=str(listed.id)))["denial_reason"] == "blacklisted"
     assert (await open_by_app(api, headers, gate))["denial_reason"] == "blacklisted"
-    assert (await open_by_app(api, headers, gate, vehicle_id=str(clean.id)))["status"] == "opened"
+    assert (await open_by_app(api, headers, gate, vehicle_id=str(clean.id)))["denial_reason"] == "no_parking_spot"
+    await put_on_spot_of(api, headers, listed, clean)
+    assert (await open_by_app(api, headers, gate))["status"] == "opened"
 
 
 async def test_app_anti_passback(app: FastAPI, api: AsyncClient, factory: Factory, db: DbHandles) -> None:
@@ -203,9 +225,9 @@ async def test_app_anti_passback(app: FastAPI, api: AsyncClient, factory: Factor
     assert (await open_by_app(api, headers, entry, vehicle_id=str(vehicle.id)))["status"] == "opened"
 
 
-async def test_app_without_vehicle_tracks_client(app: FastAPI, api: AsyncClient, factory: Factory) -> None:
+async def test_app_opening_tracks_car_on_spot(app: FastAPI, api: AsyncClient, factory: Factory) -> None:
     tune(app, gate_open_cooldown_seconds=0)
-    _, headers = await ready_client(api, factory)
+    _, headers = await ready_client(api, factory, car=True)
     entry = await factory.gate(direction="entry")
     exit_gate = await factory.gate(direction="exit")
     both = await factory.gate()
@@ -213,7 +235,7 @@ async def test_app_without_vehicle_tracks_client(app: FastAPI, api: AsyncClient,
     assert (await open_by_app(api, headers, entry))["status"] == "opened"
     assert (await open_by_app(api, headers, entry))["denial_reason"] == "already_inside"
     assert (await open_by_app(api, headers, both))["status"] == "opened"
-    assert [item["subject"] for item in (await api.get("/api/v1/presence", headers=headers)).json()] == ["client"]
+    assert [item["subject"] for item in (await api.get("/api/v1/presence", headers=headers)).json()] == ["vehicle"]
     assert (await open_by_app(api, headers, exit_gate))["status"] == "opened"
     assert (await api.get("/api/v1/presence", headers=headers)).json() == []
 
@@ -229,7 +251,7 @@ async def test_camera_exit_closes_app_entry(app: FastAPI, api: AsyncClient, fact
     assert (await open_by_app(api, headers, entry))["status"] == "opened"
     assert (await send_plate(api, exit_key, vehicle.plate_number))["decision"] == "opened"
     rows = await presence_rows(db, client.id)
-    assert [(row.subject, row.closed_by) for row in rows] == [("client", "exit")]
+    assert [(row.subject, row.vehicle_id, row.closed_by) for row in rows] == [("vehicle", vehicle.id, "exit")]
 
 
 async def test_guest_pass_lifecycle(app: FastAPI, api: AsyncClient, factory: Factory, db: DbHandles) -> None:
@@ -315,8 +337,12 @@ async def test_guest_pass_rejects_registered_plate_and_limit(
     )
     assert other_car.status_code == 201
 
-    ok = await api.post("/api/v1/guest-passes", headers=headers, json={"plate_number": random_plate(), "valid_on": today})
-    assert ok.status_code == 201
+    await factory.vehicle(client)
+    second_own = await factory.vehicle(client)
+    ok = await api.post(
+        "/api/v1/guest-passes", headers=headers, json={"plate_number": second_own.plate_number, "valid_on": today}
+    )
+    assert ok.status_code == 201, ok.text
     limited = await api.post("/api/v1/guest-passes", headers=headers, json={"plate_number": random_plate(), "valid_on": today})
     assert limited.status_code == 409
     assert limited.json()["detail"] == "guest_pass_limit_reached"
@@ -383,7 +409,7 @@ async def test_camera_ignores_guest_pass_for_other_day(api: AsyncClient, factory
     assert result["guest"] is False
 
 
-async def test_camera_guest_needs_host_subscription(api: AsyncClient, factory: Factory, db: DbHandles) -> None:
+async def test_camera_guest_needs_host_resident(api: AsyncClient, factory: Factory, db: DbHandles) -> None:
     host = await factory.client()
     headers = bearer(await login_client(api, host))
     gate = await factory.gate(direction="entry")
@@ -393,13 +419,13 @@ async def test_camera_guest_needs_host_subscription(api: AsyncClient, factory: F
     await api.post("/api/v1/guest-passes", headers=headers, json={"plate_number": plate, "valid_on": today})
     result = await send_plate(api, api_key, plate)
     assert result["decision"] == "denied"
-    assert result["reason"] == "no_active_subscription"
+    assert result["reason"] == "no_parking_spot"
     assert result["guest"] is True
 
 
 async def test_camera_blacklist(api: AsyncClient, factory: Factory, db: DbHandles) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     stranger = random_plate()
     gate = await factory.gate(direction="entry")
@@ -455,7 +481,7 @@ async def test_push_token_endpoints_and_logout(
     api: AsyncClient, factory: Factory, db: DbHandles, push_sender: RecordingPushSender
 ) -> None:
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     tokens = await login_client(api, client)
     headers = bearer(tokens)
     vehicle = await factory.vehicle(client)
@@ -880,7 +906,7 @@ async def test_camera_openings_do_not_rate_limit_app(
     app: FastAPI, api: AsyncClient, factory: Factory, db: DbHandles
 ) -> None:
     tune(app, gate_open_cooldown_seconds=60, plate_repeat_seconds=0)
-    _, headers = await ready_client(api, factory)
+    _, headers = await ready_client(api, factory, car=True)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
     plate = random_plate()
@@ -932,7 +958,7 @@ async def test_push_failure_never_breaks_plate_event(
 
     monkeypatch.setattr("app.api.device.plates.push_messages", broken)
     client = await factory.client()
-    await factory.subscription(client)
+    await factory.parking(client)
     vehicle = await factory.vehicle(client)
     gate = await factory.gate()
     _, api_key = await factory.camera(gate)
@@ -954,14 +980,18 @@ async def test_camera_exit_fixes_app_exit_for_other_car(
     exit_gate = await factory.gate(direction="exit")
     _, entry_key = await factory.camera(entry)
     _, exit_key = await factory.camera(exit_gate)
-    assert (await send_plate(api, entry_key, stays.plate_number))["decision"] == "opened"
+    assert (await open_by_app(api, headers, entry))["status"] == "opened"
     assert (await send_plate(api, entry_key, leaves.plate_number))["decision"] == "opened"
+    assert (await send_plate(api, entry_key, stays.plate_number))["decision"] == "opened"
 
     await open_by_app(api, headers, exit_gate, vehicle_id=str(stays.id))
     assert (await send_plate(api, exit_key, leaves.plate_number))["decision"] == "opened"
     inside = {(row.vehicle_id, row.exited_at is None) for row in await presence_rows(db, client.id)}
-    assert inside == {(stays.id, True), (leaves.id, False)}
-    assert (await send_plate(api, entry_key, leaves.plate_number))["decision"] == "opened"
+    assert {(vehicle_id, still) for vehicle_id, still in inside if still} == {(stays.id, True)}
+    assert (leaves.id, False) in inside
+    assert [item["plate_number"] for item in (await api.get("/api/v1/presence", headers=headers)).json()] == [
+        stays.plate_number
+    ]
 
 
 async def test_blacklisted_car_after_app_opening_is_logged_as_denied(
@@ -1035,8 +1065,8 @@ async def test_two_app_openings_match_the_cars_read(
     entry = await factory.gate(direction="entry")
     _, entry_key = await factory.camera(entry)
 
-    await open_by_app(api, headers, entry, vehicle_id=str(first.id))
-    await open_by_app(api, headers, entry, vehicle_id=str(second.id))
+    assert (await open_by_app(api, headers, entry, vehicle_id=str(first.id)))["status"] == "opened"
+    assert (await open_by_app(api, headers, entry, vehicle_id=str(second.id)))["status"] == "opened"
     assert (await send_plate(api, entry_key, first.plate_number))["decision"] == "opened"
     assert (await send_plate(api, entry_key, second.plate_number))["decision"] == "opened"
     rows = await presence_rows(db, client.id)
@@ -1089,18 +1119,22 @@ async def test_reread_at_exit_does_not_close_other_car(
     tune(app, gate_open_cooldown_seconds=0, plate_repeat_seconds=0)
     client, headers = await ready_client(api, factory)
     left = await factory.vehicle(client)
+    await factory.vehicle(client)
     parked = await factory.vehicle(client)
     entry = await factory.gate(direction="entry")
     exit_gate = await factory.gate(direction="exit")
     _, entry_key = await factory.camera(entry)
     _, exit_key = await factory.camera(exit_gate)
     assert (await send_plate(api, entry_key, left.plate_number))["decision"] == "opened"
-    await open_by_app(api, headers, entry, vehicle_id=str(parked.id))
+    await put_on_spot_of(api, headers, left, parked)
+    assert (await open_by_app(api, headers, entry, vehicle_id=str(parked.id)))["status"] == "opened"
 
     assert (await send_plate(api, exit_key, left.plate_number))["decision"] == "opened"
-    assert (await send_plate(api, exit_key, left.plate_number))["decision"] == "opened"
+    reread = await send_plate(api, exit_key, left.plate_number)
+    assert (reread["decision"], reread["reason"]) == ("denied", "no_parking_spot")
     rows = {row.vehicle_id: row.exited_at for row in await presence_rows(db, client.id)}
     assert rows[parked.id] is None
+    assert rows[left.id] is not None
 
 
 async def test_guessed_row_is_not_reopened_after_exit(
@@ -1108,8 +1142,8 @@ async def test_guessed_row_is_not_reopened_after_exit(
 ) -> None:
     tune(app, gate_open_cooldown_seconds=0, plate_repeat_seconds=0)
     client, headers = await ready_client(api, factory)
-    driven = await factory.vehicle(client)
     remembered = await factory.vehicle(client)
+    driven = await factory.vehicle(client)
     side_entry = await factory.gate(direction="entry")
     main_entry = await factory.gate(direction="entry")
     exit_gate = await factory.gate(direction="exit")

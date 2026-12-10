@@ -51,28 +51,26 @@ GRANT INSERT (client_id, subject, vehicle_id, plate_number, entry_request_id) ON
 GRANT UPDATE (exit_request_id, exited_at, closed_by) ON parking_presence TO clients_api;
 
 GRANT SELECT ON
-    subscriptions,
-    tariffs,
+    apartments,
     parking_spots,
-    gates,
-    active_subscriptions
+    gates
 TO clients_api;
+GRANT UPDATE (vehicle_id) ON parking_spots TO clients_api;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     clients,
     vehicles,
     parking_spots,
-    tariffs,
     gates
 TO admin_api;
 
-GRANT SELECT, INSERT, UPDATE ON subscriptions TO admin_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON apartments TO admin_api;
+GRANT EXECUTE ON FUNCTION fill_parking_spot_vehicle(uuid) TO admin_api;
 
 GRANT SELECT ON
     client_devices,
     client_verification_codes,
     gate_open_requests,
-    active_subscriptions,
     guest_passes,
     plate_recognition_photos
 TO admin_api;
@@ -92,9 +90,9 @@ GRANT UPDATE (push_token) ON client_devices TO admin_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON gate_devices TO admin_api;
 GRANT SELECT ON plate_recognitions TO admin_api;
 
-GRANT SELECT (id, status, first_name, last_name) ON clients TO devices_api;
+GRANT SELECT (id, status, first_name, last_name, apartment_id) ON clients TO devices_api;
 GRANT SELECT (id, client_id, plate_number) ON vehicles TO devices_api;
-GRANT SELECT (client_id, status, starts_at, ends_at) ON subscriptions TO devices_api;
+GRANT SELECT (id, apartment_id, vehicle_id) ON parking_spots TO devices_api;
 GRANT SELECT ON gates, gate_devices TO devices_api;
 GRANT UPDATE (last_seen_at) ON gate_devices TO devices_api;
 

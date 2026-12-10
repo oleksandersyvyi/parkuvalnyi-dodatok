@@ -11,9 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.errors import conflict, not_found
-from app.models.clients import Gate, GateOpenRequest, PlateBlacklistEntry, Subscription, Vehicle
+from app.models.clients import Gate, GateOpenRequest, PlateBlacklistEntry, Vehicle
 from app.schemas.client import GateOpenCommand
-from app.services.presence import PresenceSubject, blocks_entry, can_leave, record_passage
+from app.services.parking import ClientParking, client_parking
+from app.services.presence import PresenceSubject, blocks_entry, can_leave, is_inside, record_passage
 
 IN_FLIGHT_STATUSES = ("pending", "sent")
 IN_FLIGHT_TIMEOUT = timedelta(seconds=30)
@@ -43,20 +44,6 @@ async def open_safely(controller: GateController, gate: Gate, request_id: uuid.U
     except Exception:
         logger.exception("gate controller crashed while opening %s", gate.code)
         return False
-
-
-def active_subscription_condition(client_id: uuid.UUID):
-    return and_(
-        Subscription.client_id == client_id,
-        Subscription.status == "active",
-        Subscription.starts_at <= func.now(),
-        Subscription.ends_at > func.now(),
-    )
-
-
-async def client_has_active_subscription(session: AsyncSession, client_id: uuid.UUID) -> bool:
-    found = select(Subscription.client_id).where(active_subscription_condition(client_id)).exists()
-    return bool(await session.scalar(select(found)))
 
 
 def distance_m(latitude_a: float, longitude_a: float, latitude_b: float, longitude_b: float) -> float:
@@ -134,14 +121,15 @@ async def _denial_reason(
     client_id: uuid.UUID,
     gate: Gate,
     vehicle: Vehicle | None,
+    spot_vehicle_ids: list[uuid.UUID],
     command: GateOpenCommand,
 ) -> str | None:
     if gate.status != "active":
         return "gate_unavailable"
     subject = _subject(client_id, vehicle)
     leaving = await can_leave(session, gate, subject)
-    if not leaving and not await client_has_active_subscription(session, client_id):
-        return "no_active_subscription"
+    if not leaving and (not spot_vehicle_ids or (vehicle is not None and vehicle.id not in spot_vehicle_ids)):
+        return "no_parking_spot"
     location = geofence_reason(settings, gate, command)
     if location is not None:
         return location
@@ -166,6 +154,25 @@ async def _denial_reason(
     if await blocks_entry(session, gate, subject):
         return "already_inside"
     return None
+
+
+async def _spot_vehicle(
+    session: AsyncSession, gate: Gate, client_id: uuid.UUID, parking: ClientParking
+) -> Vehicle | None:
+    if not parking.vehicle_ids:
+        return None
+    rows = await session.scalars(
+        select(Vehicle).where(Vehicle.id.in_(parking.vehicle_ids), Vehicle.client_id == client_id)
+    )
+    found = {vehicle.id: vehicle for vehicle in rows}
+    own = [found[vehicle_id] for vehicle_id in parking.vehicle_ids if vehicle_id in found]
+    if not own:
+        return None
+    leaving = gate.direction == "exit"
+    for vehicle in own:
+        if await is_inside(session, _subject(client_id, vehicle)) == leaving:
+            return vehicle
+    return own[0]
 
 
 async def _find_by_idempotency_key(
@@ -193,13 +200,15 @@ async def open_gate(
     gate = await session.get(Gate, gate_id)
     if gate is None or gate.status == "disabled":
         raise not_found("gate_not_found")
-    vehicle: Vehicle | None = None
+    parking = await client_parking(session, client_id)
     if command.vehicle_id is not None:
         vehicle = await session.scalar(
             select(Vehicle).where(Vehicle.id == command.vehicle_id, Vehicle.client_id == client_id)
         )
         if vehicle is None:
             raise not_found("vehicle_not_found")
+    else:
+        vehicle = await _spot_vehicle(session, gate, client_id, parking)
 
     await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"gate-open:{client_id}", 0))))
 
@@ -222,12 +231,12 @@ async def open_gate(
         .values(status="expired", resolved_at=func.clock_timestamp())
     )
 
-    reason = await _denial_reason(session, settings, client_id, gate, vehicle, command)
+    reason = await _denial_reason(session, settings, client_id, gate, vehicle, parking.vehicle_ids, command)
     request = GateOpenRequest(
         client_id=client_id,
         gate_id=gate_id,
         device_id=device_id,
-        vehicle_id=command.vehicle_id,
+        vehicle_id=vehicle.id if vehicle is not None else None,
         idempotency_key=idempotency_key,
         client_latitude=command.latitude,
         client_longitude=command.longitude,
@@ -282,13 +291,3 @@ async def open_manually(
     await session.commit()
     return request_id, status
 
-
-def subscription_state(subscription: Subscription, now: datetime | None = None) -> str:
-    moment = now or datetime.now(UTC)
-    if subscription.status in ("suspended", "cancelled"):
-        return subscription.status
-    if subscription.ends_at <= moment:
-        return "expired"
-    if subscription.starts_at > moment:
-        return "upcoming"
-    return "active"

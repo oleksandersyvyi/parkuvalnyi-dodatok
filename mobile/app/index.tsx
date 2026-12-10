@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   AppState,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -15,15 +14,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import { api } from '@/api/endpoints';
-import type { Gate, GateOpenInput, GateRequest, Presence, Vehicle } from '@/api/types';
+import type { Gate, GateOpenInput, GateRequest, Presence, Profile } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
-import { readSecure, writeSecure } from '@/auth/storage';
 import { BARRIER_HEIGHT, BARRIER_RAISE_MS, Barrier } from '@/components/Barrier';
 import { BrandMark } from '@/components/BrandMark';
 import { GateButton, type GateButtonState } from '@/components/GateButton';
 import { IconButton, Screen } from '@/components/Screen';
 import { Button, ErrorBanner } from '@/components/ui';
-import { formatPlate } from '@/format';
 import { failure, success, tap } from '@/haptics';
 import { currentLocation } from '@/location';
 import {
@@ -32,15 +29,17 @@ import {
   errorMessage,
   gateNoAnswerMessage,
   locatingMessage,
+  noApartmentMessage,
+  noParkingSpotMessage,
   presenceLabel,
   requestStatusLabels,
+  spotsLabel,
 } from '@/messages';
 import { colors, radius, space, type } from '@/theme';
 
 const RESULT_VISIBLE_MS = 5000;
 const BARRIER_HOLD_MS = 5000;
 const MIN_BUSY_MS = 700;
-const VEHICLE_KEY = 'brama.vehicle_id';
 const PRESENCE_LIMIT = 3;
 
 type Feedback = { text: string; tone: 'success' | 'danger' | 'muted' };
@@ -60,11 +59,20 @@ function gateLabels(gates: Gate[]): Map<string, string> {
   return new Map(gates.map((gate, index) => [gate.id, unique ? (short[index] ?? gate.name) : gate.name]));
 }
 
-function pickVehicle(vehicles: Vehicle[], preferred: string | null): string | null {
-  if (preferred && vehicles.some((vehicle) => vehicle.id === preferred)) {
-    return preferred;
+function accessHint(profile: Profile | null): string | null {
+  if (!profile) {
+    return null;
   }
-  return vehicles[0]?.id ?? null;
+  if (profile.apartment_number === null) {
+    return noApartmentMessage;
+  }
+  if (profile.parking_spots.length === 0) {
+    return noParkingSpotMessage;
+  }
+  if (!profile.parking_spots.some((spot) => spot.vehicle_id)) {
+    return 'Додайте авто, щоб відкривати ворота';
+  }
+  return null;
 }
 
 function sortedPresence(items: Presence[]): Presence[] {
@@ -94,8 +102,6 @@ export default function HomeScreen() {
   const [gates, setGates] = useState<Gate[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [vehicleId, setVehicleId] = useState<string | null>(null);
   const [presence, setPresence] = useState<Presence[]>([]);
   const [buttonState, setButtonState] = useState<GateButtonState>('idle');
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -116,16 +122,6 @@ export default function HomeScreen() {
     }
   }, []);
 
-  const loadVehicles = useCallback(async () => {
-    try {
-      const [loaded, stored] = await Promise.all([api.vehicles(), readSecure(VEHICLE_KEY).catch(() => null)]);
-      setVehicles(loaded);
-      setVehicleId((current) => pickVehicle(loaded, current ?? stored));
-    } catch {
-      return;
-    }
-  }, []);
-
   const loadPresence = useCallback(async () => {
     try {
       setPresence(sortedPresence(await api.presence()));
@@ -136,10 +132,9 @@ export default function HomeScreen() {
 
   const refresh = useCallback(() => {
     void loadGates();
-    void loadVehicles();
     void loadPresence();
     void reloadProfile();
-  }, [loadGates, loadVehicles, loadPresence, reloadProfile]);
+  }, [loadGates, loadPresence, reloadProfile]);
 
   useFocusEffect(refresh);
 
@@ -166,15 +161,14 @@ export default function HomeScreen() {
   const selected = gates?.find((gate) => gate.id === selectedId) ?? null;
   const available = selected?.status === 'active';
   const shownState: GateButtonState = buttonState === 'idle' && !available ? 'disabled' : buttonState;
+  const spots = profile?.parking_spots ?? [];
   const idleHint = !gates
     ? null
     : gates.length === 0
       ? 'Немає доступних воріт'
       : !available
         ? 'Ворота на обслуговуванні'
-        : profile?.has_active_subscription === false
-          ? 'Немає активного абонемента'
-          : null;
+        : accessHint(profile);
 
   const showResult = (state: GateButtonState, next: Feedback) => {
     setButtonState(state);
@@ -212,7 +206,7 @@ export default function HomeScreen() {
       if (gate.requires_location) {
         setFeedback(null);
       }
-      const input: GateOpenInput = { ...(vehicleId ? { vehicle_id: vehicleId } : {}), ...location };
+      const input: GateOpenInput = { ...location };
       const [result] = await Promise.all([sendOpen(gate.id, input), minimumBusy]);
       void loadPresence();
       if (result.status === 'opened') {
@@ -224,6 +218,9 @@ export default function HomeScreen() {
         failure();
         if (result.denial_reason === 'gate_unavailable') {
           void loadGates();
+        }
+        if (result.denial_reason === 'no_parking_spot') {
+          void reloadProfile();
         }
         const reason = result.denial_reason ? denialMessages[result.denial_reason] : null;
         showResult('denied', {
@@ -240,9 +237,6 @@ export default function HomeScreen() {
       if (caught instanceof ApiError && caught.code === 'gate_not_found') {
         void loadGates();
       }
-      if (caught instanceof ApiError && caught.code === 'vehicle_not_found') {
-        void loadVehicles();
-      }
       showResult('denied', { text: errorMessage(caught), tone: 'danger' });
     }
   };
@@ -256,14 +250,6 @@ export default function HomeScreen() {
     setButtonState('idle');
     setFeedback(null);
     setSelectedId(gateId);
-  };
-
-  const chooseVehicle = (id: string) => {
-    if (buttonState === 'busy' || id === vehicleId) {
-      return;
-    }
-    setVehicleId(id);
-    void writeSecure(VEHICLE_KEY, id).catch(() => undefined);
   };
 
   const status = feedback ?? (idleHint ? { text: idleHint, tone: 'muted' as const } : null);
@@ -319,37 +305,10 @@ export default function HomeScreen() {
           )}
           {gates.length === 1 && selected && <Text style={styles.singleGate}>{labels.get(selected.id)}</Text>}
 
-          {vehicles.length > 1 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.vehiclesScroll}
-              contentContainerStyle={styles.vehicles}
-              accessibilityRole="radiogroup"
-              accessibilityLabel="Авто для заїзду"
-            >
-              {vehicles.map((vehicle) => {
-                const active = vehicle.id === vehicleId;
-                const plate = formatPlate(vehicle.plate_number);
-                return (
-                  <Pressable
-                    key={vehicle.id}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`Авто ${plate}`}
-                    accessibilityState={{ checked: active, disabled: buttonState === 'busy' }}
-                    onPress={() => chooseVehicle(vehicle.id)}
-                    hitSlop={{ top: 6, bottom: 6 }}
-                    style={({ pressed }) => [
-                      styles.vehicleChip,
-                      active && styles.vehicleChipActive,
-                      pressed && styles.vehicleChipPressed,
-                    ]}
-                  >
-                    <Text style={[styles.vehicleChipText, active && styles.vehicleChipTextActive]}>{plate}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+          {spots.length > 0 && (
+            <Text style={styles.spotText} numberOfLines={2}>
+              {spotsLabel(spots)}
+            </Text>
           )}
 
           <View style={styles.center}>
@@ -448,39 +407,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: space.lg,
   },
-  vehiclesScroll: {
-    flexGrow: 0,
-    marginTop: space.md,
-  },
-  vehicles: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: space.xl,
-    gap: space.sm,
-  },
-  vehicleChip: {
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: space.md,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  vehicleChipActive: {
-    borderColor: colors.accent,
-  },
-  vehicleChipPressed: {
-    opacity: 0.8,
-  },
-  vehicleChipText: {
-    fontSize: 14,
-    fontWeight: '600',
+  spotText: {
+    ...type.caption,
     color: colors.textMuted,
     fontVariant: ['tabular-nums'],
-  },
-  vehicleChipTextActive: {
-    color: colors.text,
+    textAlign: 'center',
+    marginTop: space.md,
+    paddingHorizontal: space.xl,
   },
   center: {
     flex: 1,
